@@ -1,5 +1,10 @@
+<<<<<<< HEAD
 import { useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+=======
+import { useState, type FormEvent } from 'react'
+import { Navigate, useNavigate } from 'react-router-dom'
+>>>>>>> ac27dea (test: implement frontend authentication unit testing)
 import {
   Store,
   Eye,
@@ -8,14 +13,29 @@ import {
   CircleAlert,
   CheckCircle,
 } from 'lucide-react'
+<<<<<<< HEAD
 import { usePreview } from '../contexts/usePreview'
 import type { PreviewRole } from '../contexts/previewTypes'
+=======
+import {
+  AuthError,
+  getAuthErrorMessage,
+  validateUsername,
+} from '../services/authService'
+import { useAuth } from '../contexts/useAuth'
+import { useDemoStore } from '../contexts/useDemoStore'
+>>>>>>> ac27dea (test: implement frontend authentication unit testing)
 import './LoginPage.css'
 
 function LoginPage() {
   const navigate = useNavigate()
+<<<<<<< HEAD
   const location = useLocation()
   const preview = usePreview()
+=======
+  const { mode, user, signIn, signOut, loading: authLoading, error: authError } = useAuth()
+  const demo = useDemoStore()
+>>>>>>> ac27dea (test: implement frontend authentication unit testing)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -42,6 +62,7 @@ function LoginPage() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+<<<<<<< HEAD
     setUsernameError('')
     setPasswordError('')
     setSubmitMessage('')
@@ -49,6 +70,20 @@ function LoginPage() {
 
     if (!username.trim()) {
       setUsernameError('Username wajib diisi.')
+=======
+    if (isLoading || authLoading) return
+
+    setUsernameError('')
+    setPasswordError('')
+    setSubmitError('')
+
+    const normalizedUsername = username.trim()
+    let hasValidationError = false
+
+    const usernameValidationError = validateUsername(normalizedUsername)
+    if (usernameValidationError) {
+      setUsernameError(usernameValidationError)
+>>>>>>> ac27dea (test: implement frontend authentication unit testing)
       hasValidationError = true
     }
 
@@ -59,8 +94,42 @@ function LoginPage() {
 
     if (hasValidationError) return
 
+<<<<<<< HEAD
     setSubmitMessage(
       'Username dan kata sandi lolos validasi. Autentikasi akan dihubungkan pada tahap integrasi backend.',
+=======
+    setIsLoading(true)
+
+    try {
+      const signedInUser = await signIn(normalizedUsername, password)
+      if (mode === 'prototype') {
+        try {
+          demo.startSession(signedInUser.name, signedInUser.identifier)
+        } catch (error) {
+          await signOut()
+          throw error
+        }
+      }
+      navigate('/dashboard', { replace: true })
+    } catch (loginError) {
+      if (loginError instanceof AuthError) {
+        setSubmitError(loginError.message)
+      } else {
+        setSubmitError(getAuthErrorMessage(loginError))
+      }
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  if (authLoading) {
+    return (
+      <main className="login-page">
+        <section className="login-card" role="status">
+          Memeriksa sesi akun...
+        </section>
+      </main>
+>>>>>>> ac27dea (test: implement frontend authentication unit testing)
     )
   }
 
@@ -93,7 +162,11 @@ function LoginPage() {
                 onChange={(event) => {
                   setUsername(event.target.value)
                   setUsernameError('')
+<<<<<<< HEAD
                   setSubmitMessage('')
+=======
+                  setSubmitError('')
+>>>>>>> ac27dea (test: implement frontend authentication unit testing)
                 }}
                 autoComplete="username"
                 aria-invalid={Boolean(usernameError)}
@@ -103,7 +176,11 @@ function LoginPage() {
               <Store size={16} aria-hidden="true" />
             </div>
             {usernameError && (
+<<<<<<< HEAD
               <p className="password-hint" id="username-error">
+=======
+              <p className="password-hint" id="username-error" role="alert">
+>>>>>>> ac27dea (test: implement frontend authentication unit testing)
                 <CircleAlert size={12} aria-hidden="true" />
                 {usernameError}
               </p>
@@ -172,10 +249,16 @@ function LoginPage() {
           </div>
         )}
 
+<<<<<<< HEAD
         <aside className="login-help">
           <p>Gunakan username dan kata sandi yang diberikan.</p>
           <strong>Autentikasi akun akan tersedia setelah integrasi backend.</strong>
         </aside>
+=======
+        <footer className="login-footer">
+          Akun dibuat oleh Owner atau Franchise Manager.
+        </footer>
+>>>>>>> ac27dea (test: implement frontend authentication unit testing)
       </section>
     </main>
   )
