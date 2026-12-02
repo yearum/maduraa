@@ -6,7 +6,6 @@ import {
   EyeOff,
   ArrowRightToLine,
   CircleAlert,
-  CheckCircle,
 } from 'lucide-react'
 import { useAuth } from '../contexts/useAuth'
 import { getAuthErrorMessage, validateEmail } from '../services/authService'
