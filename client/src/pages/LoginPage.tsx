@@ -158,18 +158,6 @@ function LoginPage() {
           </button>
         </form>
 
-        {previewEnabled && (
-          <div className="login-preview-actions">
-            <p><Eye size={13} /> DEVELOPMENT PREVIEW · TANPA LOGIN</p>
-            <button type="button" onClick={() => enterPreview('owner')}>
-              Preview sebagai Pemilik
-            </button>
-            <button type="button" onClick={() => enterPreview('cashier')}>
-              Preview sebagai Kasir
-            </button>
-          </div>
-        )}
-
         <aside className="login-help">
           <p>Gunakan email dan kata sandi akun yang telah terdaftar.</p>
           <strong>Masuk menggunakan akun yang terdaftar pada sistem.</strong>
