@@ -34,7 +34,7 @@ type BackendStoredSession = {
 
 const apiUrl = import.meta.env.VITE_API_URL
 
-function getBackendApiUrl(path: string): string {
+export function getBackendApiUrl(path: string): string {
   if (!apiUrl) {
     throw new Error('VITE_API_URL belum dikonfigurasi pada file .env.local.')
   }
