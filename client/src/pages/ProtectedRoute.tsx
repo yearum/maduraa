@@ -10,7 +10,13 @@ function ProtectedRoute() {
   const location = useLocation()
 
   if (preview.role === 'cashier') {
-    const cashierPaths = ['/dashboard', '/dashboard/overview', '/overview']
+    const cashierPaths = [
+      '/dashboard',
+      '/dashboard/overview',
+      '/overview',
+      '/dashboard/products',
+      '/products',
+    ]
     if (!cashierPaths.includes(location.pathname)) {
       return <Navigate to="/dashboard" replace />
     }
@@ -34,6 +40,8 @@ function ProtectedRoute() {
       '/dashboard/overview',
       '/overview',
       '/transactions',
+      '/dashboard/products',
+      '/products',
     ]
 
     return cashierPaths.includes(location.pathname)

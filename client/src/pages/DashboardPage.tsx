@@ -669,7 +669,8 @@ function DashboardPage({
     if (
       isCashier &&
       menu !== 'Dashboard' &&
-      menu !== 'Transaksi Kasir'
+      menu !== 'Transaksi Kasir' &&
+      menu !== 'Produk'
     ) {
       return
     }
@@ -800,9 +801,9 @@ function DashboardPage({
           {[
             { label: 'Dashboard', icon: LayoutDashboard },
             { label: 'Transaksi Kasir', icon: ShoppingBasket },
+            { label: 'Produk', icon: Package },
             ...(!isCashier
               ? [
-                  { label: 'Produk', icon: Package },
                   { label: 'Kategori', icon: Shapes },
                   { label: 'Laporan Omzet', icon: ChartNoAxesCombined },
                   { label: 'Profil Warung', icon: Store },
@@ -888,11 +889,6 @@ function DashboardPage({
           <Suspense fallback={pageLoadingFallback}>
             <ProductsPage
               key={initialProductFormOpen ? 'product-form' : 'product-list'}
-              products={productList}
-              categories={categories}
-              onProductsChange={updateProducts}
-              onCategoriesChange={updateCategories}
-              initialFormOpen={initialProductFormOpen}
             />
           </Suspense>
         ) : activeMenu === 'Kategori' ? (

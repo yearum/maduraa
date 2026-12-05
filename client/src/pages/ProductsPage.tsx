@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   Banknote,
@@ -9,139 +9,129 @@ import {
   Search,
   TrendingUp,
 } from 'lucide-react'
+import { formatRupiah } from '../data/products'
 import {
-  formatRupiah,
-  getProductStockStatus,
-  isProductActive,
-  type Product,
-} from '../data/products'
-import ProductFormPage, { type ProductFormValues } from './ProductFormPage'
+  fetchCategories,
+  fetchProducts,
+  type ApiCategory,
+  type ApiProduct,
+  ProductApiError,
+  type ProductPagination,
+} from '../services/productService'
 import './ProductsPage.css'
 
-type ProductsPageProps = {
-  products: Product[]
-  categories: string[]
-  onProductsChange: (products: Product[]) => void
-  onCategoriesChange: (categories: string[]) => void
-  initialFormOpen?: boolean
+function getErrorMessage(
+  error: unknown,
+  resource: 'produk' | 'kategori' = 'produk',
+): string {
+  if (error instanceof ProductApiError) return error.message
+  return `Tidak dapat memuat data ${resource}. Silakan coba lagi.`
 }
 
-function ProductsPage({
-  products,
-  categories,
-  onProductsChange,
-  onCategoriesChange,
-  initialFormOpen = false,
-}: ProductsPageProps) {
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError'
+}
+
+function ProductsPage() {
+  const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState('Semua')
-  const [stockFilter, setStockFilter] = useState('Semua Stok')
+  const [categoryId, setCategoryId] = useState('')
   const [page, setPage] = useState(1)
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null)
-  const [formOpen, setFormOpen] = useState(initialFormOpen)
-  const pageSize = 8
-
-  const filteredProducts = products.filter((product) => {
-    const query = search.trim().toLowerCase()
-    const matchesSearch =
-      product.name.toLowerCase().includes(query) ||
-      product.category.toLowerCase().includes(query) ||
-      product.sku.toLowerCase().includes(query)
-    const matchesCategory =
-      categoryFilter === 'Semua' || product.category === categoryFilter
-    const matchesStock =
-      stockFilter === 'Semua Stok' ||
-      (stockFilter === 'Stok Menipis' &&
-        getProductStockStatus(product) === 'low') ||
-      (stockFilter === 'Nonaktif' &&
-        getProductStockStatus(product) === 'inactive') ||
-      (stockFilter === 'Stok Aman' &&
-        getProductStockStatus(product) === 'safe')
-
-    return matchesSearch && matchesCategory && matchesStock
+  const [products, setProducts] = useState<ApiProduct[]>([])
+  const [categories, setCategories] = useState<ApiCategory[]>([])
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false)
+  const [pagination, setPagination] = useState<ProductPagination>({
+    page: 1,
+    limit: 8,
+    total: 0,
+    totalPages: 0,
   })
-  const pageCount = Math.max(1, Math.ceil(filteredProducts.length / pageSize))
-  const currentPage = Math.min(page, pageCount)
-  const visibleProducts = filteredProducts.slice(
-    (currentPage - 1) * pageSize,
-    currentPage * pageSize,
-  )
-  const lowStockCount = products.filter(
-    (product) => getProductStockStatus(product) === 'low',
-  ).length
-  const stockCapital = products.reduce(
-    (total, product) => total + product.cost * product.stock,
-    0,
-  )
-  const averageMargin = products.length
-    ? products.reduce(
-        (total, product) =>
-          total +
-          (product.price > 0
-            ? ((product.price - product.cost) / product.price) * 100
-            : 0),
-        0,
-      ) / products.length
-    : 0
-  const activeCategories = new Set(products.map((product) => product.category)).size
-  const allCategories = [...new Set([...categories, ...products.map((product) => product.category)])]
+  const [categoriesError, setCategoriesError] = useState('')
+  const [allProductsTotal, setAllProductsTotal] = useState<number | null>(null)
+  const [requestState, setRequestState] = useState({
+    key: '',
+    loading: true,
+    error: '',
+  })
+  const pageSize = 8
+  const requestKey = JSON.stringify([page, search, categoryId])
+  const loading =
+    requestState.key !== requestKey || requestState.loading
+  const error =
+    requestState.key === requestKey ? requestState.error : ''
 
-  function openAddForm() {
-    setEditingProduct(null)
-    setFormOpen(true)
-  }
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setSearch(searchInput.trim())
+      setPage(1)
+    }, 300)
 
-  function openEditForm(product: Product) {
-    setEditingProduct(product)
-    setFormOpen(true)
-  }
+    return () => window.clearTimeout(timeout)
+  }, [searchInput])
 
-  function saveProduct(form: ProductFormValues) {
-    const nextProducts = editingProduct
-      ? products.map((product) =>
-          product.id === editingProduct.id
-        ? {
-            ...product,
-            ...form,
-            sku: form.sku || product.sku,
-            isActive: form.stock > 0 && isProductActive(product),
-          }
-        : product,
-        )
-      : [
-          ...products,
-          {
-            ...form,
-            id: Math.max(0, ...products.map((product) => product.id)) + 1,
-            sku: form.sku || `DM-${Date.now().toString().slice(-6)}`,
-            isActive: form.stock > 0,
-          },
-        ]
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetchCategories(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setCategories(result)
+          setCategoriesLoaded(true)
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (!controller.signal.aborted && !isAbortError(requestError)) {
+          setCategoriesError(getErrorMessage(requestError, 'kategori'))
+          setCategoriesLoaded(true)
+        }
+      })
 
-    onProductsChange(nextProducts)
-    setFormOpen(false)
-    setEditingProduct(null)
-  }
+    return () => controller.abort()
+  }, [])
 
-  function toggleProductStatus(product: Product) {
-    onProductsChange(
-      products.map((item) =>
-        item.id === product.id
-          ? { ...item, isActive: !isProductActive(item) }
-          : item,
-      ),
+  useEffect(() => {
+    const controller = new AbortController()
+
+    void fetchProducts(
+      { page, limit: pageSize, search, categoryId },
+      controller.signal,
     )
-  }
+      .then((result) => {
+        if (controller.signal.aborted) return
+        setProducts(result.data)
+        setPagination(result.pagination)
+        setRequestState({ key: requestKey, loading: false, error: '' })
+        if (!search && !categoryId) {
+          setAllProductsTotal(result.pagination.total)
+        }
+        if (page > Math.max(1, result.pagination.totalPages)) {
+          setPage(Math.max(1, result.pagination.totalPages))
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (!controller.signal.aborted && !isAbortError(requestError)) {
+          setRequestState({
+            key: requestKey,
+            loading: false,
+            error: getErrorMessage(requestError),
+          })
+        }
+      })
+
+    return () => controller.abort()
+  }, [categoryId, page, requestKey, search])
+
+  const pageCount = Math.max(1, pagination.totalPages)
+  const currentPage = Math.min(page, pageCount)
 
   function exportProducts() {
     const rows = [
       ['SKU', 'Nama Produk', 'Kategori', 'Harga Beli', 'Harga Jual', 'Stok', 'Satuan'],
-      ...filteredProducts.map((product) => [
-        product.sku,
+      ...products.map((product) => [
+        product.sku ?? '-',
         product.name,
-        product.category,
-        String(product.cost),
-        String(product.price),
+        product.category_name ?? '-',
+        String(Number(product.purchase_price)),
+        String(Number(product.selling_price)),
         String(product.stock),
         product.unit,
       ]),
@@ -159,26 +149,6 @@ function ProductsPage({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  if (formOpen) {
-    return (
-      <ProductFormPage
-        key={editingProduct?.id ?? 'new'}
-        product={editingProduct ?? undefined}
-        categories={allCategories}
-        onAddCategory={(name) => {
-          if (!categories.some((category) => category.toLowerCase() === name.toLowerCase())) {
-            onCategoriesChange([...categories, name])
-          }
-        }}
-        onSave={saveProduct}
-        onCancel={() => {
-          setFormOpen(false)
-          setEditingProduct(null)
-        }}
-      />
-    )
-  }
-
   return (
     <div className="inventory-page">
       <header className="inventory-heading">
@@ -186,7 +156,12 @@ function ProductsPage({
           <h2>Daftar Produk Warung</h2>
           <p>Kelola data barang dagangan, harga beli, harga jual, dan stok kelontong.</p>
         </div>
-        <button className="inventory-add-button" onClick={openAddForm}>
+        <button
+          className="inventory-add-button"
+          type="button"
+          disabled
+          title="Tambah produk akan tersedia setelah Issue #43."
+        >
           <CirclePlus size={15} /> Tambah Produk Baru
         </button>
       </header>
@@ -194,26 +169,26 @@ function ProductsPage({
       <div className="inventory-stats">
         <article>
           <span>TOTAL ITEM PRODUK</span>
-          <strong>{products.length}</strong>
-          <small>{activeCategories} kategori aktif</small>
+          <strong>{allProductsTotal ?? '—'}</strong>
+          <small>{categoriesLoaded && !categoriesError ? categories.length : '—'} kategori</small>
           <PackageCheck size={22} />
         </article>
         <article className="critical">
           <span>STOK MENIPIS / KRITIS</span>
-          <strong>{lowStockCount}</strong>
-          <small>Perlu lakukan segera</small>
+          <strong>—</strong>
+          <small>Statistik produk belum tersedia</small>
           <AlertTriangle size={22} />
         </article>
         <article>
           <span>NILAI MODAL STOK</span>
-          <strong>{formatRupiah(stockCapital)}</strong>
-          <small>Estimasi aset berjalan</small>
+          <strong>—</strong>
+          <small>Statistik produk belum tersedia</small>
           <Banknote size={22} />
         </article>
         <article className="margin">
           <span>POTENSI MARGIN RATA-RATA</span>
-          <strong>{averageMargin.toFixed(1)}%</strong>
-          <small>Berdasarkan HPP tercatat</small>
+          <strong>—</strong>
+          <small>Statistik produk belum tersedia</small>
           <TrendingUp size={22} />
         </article>
       </div>
@@ -222,40 +197,42 @@ function ProductsPage({
         <label className="inventory-search">
           <Search size={15} />
           <input
-            value={search}
+            value={searchInput}
             onChange={(event) => {
-              setSearch(event.target.value)
-              setPage(1)
+              setSearchInput(event.target.value)
             }}
-            placeholder="Ketik nama produk atau kategori..."
+            placeholder="Ketik nama produk..."
           />
         </label>
         <select
           aria-label="Filter kategori"
-          value={categoryFilter}
+          value={categoryId}
           onChange={(event) => {
-            setCategoryFilter(event.target.value)
+            setCategoryId(event.target.value)
             setPage(1)
           }}
         >
-          <option>Semua</option>
-          {allCategories.map((item) => <option key={item}>{item}</option>)}
+          <option value="">Semua</option>
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+            </option>
+          ))}
         </select>
         <select
           aria-label="Filter stok"
-          value={stockFilter}
-          onChange={(event) => {
-            setStockFilter(event.target.value)
-            setPage(1)
-          }}
+          value="Semua Stok"
+          disabled
+          title="Filter stok belum didukung API."
+          onChange={() => undefined}
         >
           <option>Semua Stok</option>
-          <option>Stok Aman</option>
-          <option>Stok Menipis</option>
-          <option>Nonaktif</option>
+          <option disabled>Stok Aman</option>
+          <option disabled>Stok Menipis</option>
+          <option disabled>Nonaktif</option>
         </select>
         <span className="inventory-result-count">
-          Menampilkan {filteredProducts.length} dari {products.length} produk
+          Menampilkan {products.length} dari {pagination.total} produk
         </span>
         <button
           className="inventory-export"
@@ -277,60 +254,77 @@ function ProductsPage({
             </tr>
           </thead>
           <tbody>
-            {visibleProducts.map((product) => (
+            {categoriesError && (
+              <tr>
+                <td className="inventory-empty" colSpan={8} role="alert">
+                  {categoriesError}
+                </td>
+              </tr>
+            )}
+            {loading ? (
+              <tr>
+                <td className="inventory-empty" colSpan={8} role="status">
+                  Memuat produk...
+                </td>
+              </tr>
+            ) : error ? (
+              <tr>
+                <td className="inventory-empty" colSpan={8} role="alert">
+                  {error}
+                </td>
+              </tr>
+            ) : products.map((product) => (
               <tr key={product.id}>
                 <td>
                   <div className="inventory-product-image">
-                    {product.imageUrl
-                      ? <img src={product.imageUrl} alt="" />
+                    {product.image_url
+                      ? <img src={product.image_url} alt="" />
                       : <PackageCheck size={19} />}
                   </div>
                 </td>
-                <td><strong>{product.name}</strong><small>SKU: {product.sku}</small></td>
-                <td><span className="inventory-category">{product.category}</span></td>
-                <td>{formatRupiah(product.cost)}</td>
-                <td><strong>{formatRupiah(product.price)}</strong></td>
+                <td><strong>{product.name}</strong><small>SKU: {product.sku ?? '-'}</small></td>
+                <td><span className="inventory-category">{product.category_name ?? '-'}</span></td>
+                <td>{formatRupiah(Number(product.purchase_price))}</td>
+                <td><strong>{formatRupiah(Number(product.selling_price))}</strong></td>
                 <td><strong>{product.stock}</strong> {product.unit}</td>
                 <td>
-                  {getProductStockStatus(product) === 'inactive'
-                    ? <span className="inventory-status empty">Nonaktif</span>
-                    : getProductStockStatus(product) === 'low'
+                  {product.stock === 0
+                    ? <span className="inventory-status empty">Stok Habis</span>
+                    : !product.is_active
+                      ? <span className="inventory-status empty">Nonaktif</span>
+                      : product.stock <= product.min_stock
                       ? <span className="inventory-status low"><AlertTriangle size={11} /> Stok Menipis</span>
                       : <span className="inventory-status safe">Stok Aman</span>}
                 </td>
                 <td>
                   <div className="inventory-row-actions">
-                    <button aria-label={`Edit ${product.name}`} title="Edit" onClick={() => openEditForm(product)}><Pencil size={13} /></button>
                     <button
-                      className={`inventory-status-toggle ${isProductActive(product) ? 'deactivate' : 'activate'}`}
+                      aria-label={`Edit ${product.name}`}
+                      title="Edit belum tersedia."
                       type="button"
-                      aria-label={
-                        !isProductActive(product) && product.stock === 0
-                          ? `Aktifkan ${product.name}; stok harus diisi terlebih dahulu`
-                          : `${isProductActive(product) ? 'Nonaktifkan' : 'Aktifkan'} ${product.name}`
-                      }
-                      disabled={!isProductActive(product) && product.stock === 0}
-                      title={
-                        !isProductActive(product) && product.stock === 0
-                          ? 'Stok harus diisi terlebih dahulu.'
-                          : undefined
-                      }
-                      onClick={() => toggleProductStatus(product)}
+                      disabled
+                    ><Pencil size={13} /></button>
+                    <button
+                      className={`inventory-status-toggle ${product.is_active ? 'deactivate' : 'activate'}`}
+                      type="button"
+                      aria-label={`${product.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${product.name}`}
+                      disabled
+                      title="Pengubahan status belum tersedia."
                     >
-                      {isProductActive(product) ? 'Nonaktifkan' : 'Aktifkan'}
+                      {product.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                     </button>
                   </div>
                 </td>
               </tr>
             ))}
-            {visibleProducts.length === 0 && (
+            {!loading && !error && products.length === 0 && (
               <tr><td className="inventory-empty" colSpan={8}>Produk tidak ditemukan.</td></tr>
             )}
           </tbody>
         </table>
         <footer className="inventory-pagination">
           <span>
-            Menampilkan {filteredProducts.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredProducts.length)} dari {filteredProducts.length} produk
+            Menampilkan {pagination.total === 0 ? 0 : (currentPage - 1) * pagination.limit + 1}–{Math.min(currentPage * pagination.limit, pagination.total)} dari {pagination.total} produk
           </span>
           <div>
             <button disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Sebelumnya</button>
