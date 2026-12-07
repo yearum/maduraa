@@ -6,8 +6,8 @@ export type ApiProduct = {
   category_name: string | null
   name: string
   sku: string | null
-  purchase_price: string
-  selling_price: string
+  purchase_price: number | string
+  selling_price: number | string
   stock: number
   unit: string
   image_url: string | null
@@ -15,6 +15,23 @@ export type ApiProduct = {
   min_stock: number
   created_at: string
   updated_at: string
+}
+
+export type CreateProductPayload = {
+  name: string
+  selling_price: number
+  purchase_price?: number
+  stock: number
+  unit: string
+  image_url: null
+  sku: string | null
+  is_active: boolean
+  min_stock: number
+  category_id: string | null
+}
+
+export type CreatedApiProduct = Record<string, unknown> & {
+  id: string
 }
 
 export type ApiCategory = {
@@ -62,11 +79,12 @@ function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string'
 }
 
-function isDecimalString(value: unknown): value is string {
+function isDecimalValue(value: unknown): value is number | string {
   return (
-    typeof value === 'string' &&
-    /^\d+(?:\.\d+)?$/.test(value) &&
-    Number.isFinite(Number(value))
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    (typeof value === 'string' &&
+      /^\d+(?:\.\d+)?$/.test(value) &&
+      Number.isFinite(Number(value)))
   )
 }
 
@@ -78,8 +96,8 @@ function isApiProduct(value: unknown): value is ApiProduct {
     isNullableString(value.category_name) &&
     typeof value.name === 'string' &&
     isNullableString(value.sku) &&
-    isDecimalString(value.purchase_price) &&
-    isDecimalString(value.selling_price) &&
+    isDecimalValue(value.purchase_price) &&
+    isDecimalValue(value.selling_price) &&
     typeof value.stock === 'number' &&
     Number.isFinite(value.stock) &&
     value.stock >= 0 &&
@@ -99,6 +117,10 @@ function isApiCategory(value: unknown): value is ApiCategory {
     typeof value.id === 'string' &&
     typeof value.name === 'string'
   )
+}
+
+function isCreatedApiProduct(value: unknown): value is CreatedApiProduct {
+  return isRecord(value) && typeof value.id === 'string'
 }
 
 function isProductPagination(value: unknown): value is ProductPagination {
@@ -202,4 +224,113 @@ export async function fetchCategories(
   }
 
   return result.data
+}
+
+function getWriteError(status: number, result: unknown): ProductApiError {
+  const serverMessage =
+    isRecord(result) && typeof result.message === 'string'
+      ? result.message
+      : ''
+
+  switch (status) {
+    case 400:
+      return new ProductApiError(
+        serverMessage || 'Data produk tidak valid. Periksa kembali isian form.',
+        status,
+      )
+    case 401:
+      return new ProductApiError(
+        'Sesi login tidak valid atau sudah berakhir. Silakan masuk kembali.',
+        status,
+      )
+    case 403:
+      return new ProductApiError(
+        'Akses tidak diizinkan untuk menambahkan produk.',
+        status,
+      )
+    case 409:
+      return new ProductApiError('SKU sudah digunakan oleh produk lain.', status)
+    default:
+      return new ProductApiError(
+        status >= 500
+          ? 'Server produk sedang bermasalah. Silakan coba lagi nanti.'
+          : serverMessage || 'Permintaan produk gagal. Silakan coba lagi.',
+        status,
+      )
+  }
+}
+
+async function getWriteToken(): Promise<string> {
+  const token = getBackendAuthToken()
+  if (!token) {
+    throw new ProductApiError(
+      'Sesi login tidak tersedia. Silakan masuk kembali.',
+      401,
+    )
+  }
+  return token
+}
+
+export async function createProduct(
+  payload: CreateProductPayload,
+): Promise<CreatedApiProduct> {
+  const token = await getWriteToken()
+  const url = getBackendApiUrl('/products')
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    throw new ProductApiError(
+      'Tidak dapat terhubung ke server produk. Periksa koneksi internet lalu coba lagi.',
+    )
+  }
+
+  const result: unknown = await response.json().catch(() => null)
+  if (!response.ok) throw getWriteError(response.status, result)
+  if (response.status !== 201) {
+    throw new ProductApiError('Server tidak mengembalikan status pembuatan produk yang diharapkan.')
+  }
+  if (!isRecord(result) || !isCreatedApiProduct(result.data)) {
+    throw new ProductApiError('Format respons produk baru dari server tidak valid.')
+  }
+
+  return result.data
+}
+
+export async function uploadProductImage(
+  productId: string,
+  image: File,
+): Promise<void> {
+  const token = await getWriteToken()
+  const formData = new FormData()
+  formData.append('image', image)
+  const url = getBackendApiUrl(
+    `/products/${encodeURIComponent(productId)}/image`,
+  )
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    })
+  } catch {
+    throw new ProductApiError(
+      'Produk berhasil dibuat, tetapi foto gagal diunggah karena koneksi bermasalah.',
+    )
+  }
+
+  if (!response.ok) {
+    const result: unknown = await response.json().catch(() => null)
+    throw getWriteError(response.status, result)
+  }
 }

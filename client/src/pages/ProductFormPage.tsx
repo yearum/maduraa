@@ -1,4 +1,4 @@
-﻿import { useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
 import {
   ArrowLeft,
   Barcode,
@@ -8,7 +8,6 @@ import {
   ImagePlus,
   Lightbulb,
   PackageCheck,
-  Plus,
   Save,
   ScanLine,
   Sparkles,
@@ -16,21 +15,19 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
-import type { Product } from '../data/products'
-import { DEFAULT_MIN_STOCK, formatRupiah } from '../data/products'
+import { formatRupiah } from '../data/products'
+import type { ApiCategory, CreateProductPayload } from '../services/productService'
 import './ProductFormPage.css'
 
-export type ProductFormValues = Omit<Product, 'id'>
-
 type ProductFormPageProps = {
-  product?: Product
-  categories: string[]
-  onAddCategory: (name: string) => void
-  onSave: (product: ProductFormValues) => void
+  categories: ApiCategory[]
+  categoriesError: string
+  onSave: (product: CreateProductPayload, image: File | null) => Promise<void>
   onCancel: () => void
 }
 
 const units = [
+  { label: 'Pcs', value: 'pcs' },
   { label: 'Pcs / Bungkus', value: 'bungkus' },
   { label: 'Pouch Refill', value: 'pouch' },
   { label: 'Botol', value: 'botol' },
@@ -43,28 +40,26 @@ const units = [
 ]
 
 function ProductFormPage({
-  product,
   categories,
-  onAddCategory,
+  categoriesError,
   onSave,
   onCancel,
 }: ProductFormPageProps) {
   const fileInput = useRef<HTMLInputElement>(null)
-  const [name, setName] = useState(product?.name ?? '')
-  const [category, setCategory] = useState(product?.category ?? categories[0] ?? '')
-  const [sku, setSku] = useState(product?.sku ?? '')
-  const [barcode, setBarcode] = useState(product?.barcode ?? '')
-  const [unit, setUnit] = useState(product?.unit ?? 'bungkus')
-  const [cost, setCost] = useState(String(product?.cost ?? ''))
-  const [price, setPrice] = useState(String(product?.price ?? ''))
-  const [stock, setStock] = useState(String(product?.stock ?? 0))
-  const [minStock, setMinStock] = useState(
-    String(product?.minStock ?? DEFAULT_MIN_STOCK),
-  )
-  const [location, setLocation] = useState(product?.location ?? '')
-  const [imageUrl, setImageUrl] = useState(product?.imageUrl ?? '')
-  const [posEnabled, setPosEnabled] = useState(product?.posEnabled ?? true)
+  const imagePreviewUrl = useRef('')
+  const [name, setName] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const [sku, setSku] = useState('')
+  const [unit, setUnit] = useState('pcs')
+  const [cost, setCost] = useState('')
+  const [price, setPrice] = useState('')
+  const [stock, setStock] = useState('0')
+  const [minStock, setMinStock] = useState('5')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState('')
+  const [posEnabled, setPosEnabled] = useState(true)
   const [formError, setFormError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
   const costValue = Number(cost) || 0
   const priceValue = Number(price) || 0
@@ -73,27 +68,35 @@ function ProductFormPage({
     : 0
   const profitValue = priceValue - costValue
 
+  useEffect(
+    () => () => {
+      if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
+    },
+    [],
+  )
+
   function loadImage(file?: File) {
     if (!file) return
-    if (!file.type.startsWith('image/')) {
-      setFormError('Pilih file gambar dengan format yang didukung.')
+    if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
+      setFormError('Pilih file gambar dengan format JPG atau PNG.')
       return
     }
     if (file.size > 2 * 1024 * 1024) {
       setFormError('Ukuran foto maksimal 2 MB.')
       return
     }
-    const reader = new FileReader()
-    reader.addEventListener('load', () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result)
-        setFormError('')
-      }
-    })
-    reader.addEventListener('error', () => {
-      setFormError('Foto produk gagal dibaca. Silakan coba file lain.')
-    })
-    reader.readAsDataURL(file)
+    if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
+    imagePreviewUrl.current = URL.createObjectURL(file)
+    setImagePreview(imagePreviewUrl.current)
+    setImageFile(file)
+    setFormError('')
+  }
+
+  function removeImage() {
+    if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
+    imagePreviewUrl.current = ''
+    setImagePreview('')
+    setImageFile(null)
   }
 
   function updateImage(event: ChangeEvent<HTMLInputElement>) {
@@ -108,63 +111,80 @@ function ProductFormPage({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!name.trim()) {
+    if (submitting) return
+    const trimmedName = name.trim()
+    const trimmedUnit = unit.trim()
+    const trimmedSku = sku.trim()
+    const sellingPrice = Number(price)
+    const purchasePrice = cost.trim() ? Number(cost) : undefined
+    const stockValue = stock.trim() ? Number(stock) : 0
+    const minStockValue = minStock.trim() ? Number(minStock) : 5
+
+    if (!trimmedName || trimmedName.length > 150) {
       setFormError('Nama produk wajib diisi.')
       return
     }
+    if (!Number.isFinite(sellingPrice) || sellingPrice < 0) {
+      setFormError('Harga jual wajib berupa angka minimal 0.')
+      return
+    }
     if (
-      !Number.isFinite(costValue) ||
-      costValue < 0 ||
-      !Number.isFinite(priceValue) ||
-      priceValue < 0
+      purchasePrice !== undefined &&
+      (!Number.isFinite(purchasePrice) || purchasePrice < 0)
     ) {
-      setFormError('Harga modal dan harga jual tidak boleh negatif.')
+      setFormError('Harga modal harus berupa angka minimal 0.')
       return
     }
-    if (!Number.isFinite(Number(stock)) || Number(stock) < 0) {
-      setFormError('Stok tidak boleh negatif.')
+    if (!Number.isInteger(stockValue) || stockValue < 0) {
+      setFormError('Stok harus berupa bilangan bulat minimal 0.')
       return
     }
-    if (priceValue <= costValue) {
-      setFormError('Harga jual harus lebih tinggi dari harga modal untuk mendapatkan keuntungan.')
+    if (!Number.isInteger(minStockValue) || minStockValue < 0) {
+      setFormError('Batas stok harus berupa bilangan bulat minimal 0.')
+      return
+    }
+    if (!trimmedUnit || trimmedUnit.length > 20) {
+      setFormError('Satuan wajib diisi dan maksimal 20 karakter.')
+      return
+    }
+    if (trimmedSku.length > 100) {
+      setFormError('SKU maksimal 100 karakter.')
+      return
+    }
+    if (categoryId && !categories.some((category) => category.id === categoryId)) {
+      setFormError('Pilih kategori yang tersedia dari daftar.')
       return
     }
     setFormError('')
-    onSave({
-      name: name.trim(),
-      category,
-      sku: sku.trim(),
-      barcode: barcode.trim(),
-      unit,
-      cost: costValue,
-      price: priceValue,
-      stock: Number(stock) || 0,
-      minStock: Number(minStock) || 0,
-      location: location.trim(),
-      imageUrl,
-      posEnabled,
-    })
+    setSubmitting(true)
+    void onSave(
+      {
+        name: trimmedName,
+        selling_price: sellingPrice,
+        ...(purchasePrice === undefined ? {} : { purchase_price: purchasePrice }),
+        stock: stockValue,
+        unit: trimmedUnit,
+        image_url: null,
+        sku: trimmedSku || null,
+        is_active: posEnabled,
+        min_stock: minStockValue,
+        category_id: categoryId || null,
+      },
+      imageFile,
+    )
+      .catch((error: unknown) => {
+        setFormError(
+          error instanceof Error
+            ? error.message
+            : 'Produk gagal disimpan. Silakan coba lagi.',
+        )
+      })
+      .finally(() => setSubmitting(false))
   }
 
   function generateSku() {
     const generated = `MD-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
     setSku(generated)
-    setBarcode(generated)
-  }
-
-  function addCategory() {
-    const value = window.prompt('Masukkan nama kategori baru')
-    const newCategory = value?.trim()
-    if (!newCategory) return
-    const existingCategory = categories.find(
-      (item) => item.toLowerCase() === newCategory.toLowerCase(),
-    )
-    if (existingCategory) {
-      setCategory(existingCategory)
-      return
-    }
-    onAddCategory(newCategory)
-    setCategory(newCategory)
   }
 
   return (
@@ -172,17 +192,21 @@ function ProductFormPage({
       <nav className="product-form-breadcrumb" aria-label="Breadcrumb">
         <button type="button" onClick={onCancel}>Manajemen Produk</button>
         <span>›</span>
-        <strong>{product ? 'Edit Produk' : 'Tambah Produk Baru'}</strong>
+        <strong>Tambah Produk Baru</strong>
       </nav>
 
       <form
         className="product-form"
         onSubmit={submit}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') {
+          if (event.key === 'Escape' && !submitting) {
             event.preventDefault()
             onCancel()
-          } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          } else if (
+            event.key === 'Enter' &&
+            (event.ctrlKey || event.metaKey) &&
+            !submitting
+          ) {
             event.preventDefault()
             event.currentTarget.requestSubmit()
           }
@@ -190,17 +214,17 @@ function ProductFormPage({
       >
         <header className="product-form-heading">
           <div className="product-form-title">
-            <button className="product-back-button" type="button" aria-label="Kembali ke produk" onClick={onCancel}>
+            <button className="product-back-button" type="button" aria-label="Kembali ke produk" onClick={onCancel} disabled={submitting}>
               <ArrowLeft size={17} />
             </button>
             <div>
-              <h2>{product ? 'Edit Produk' : 'Tambah Produk Baru'}</h2>
+            <h2>Tambah Produk Baru</h2>
               <p>Masukkan rincian informasi barang dagangan baru untuk etalase dan kasir toko.</p>
             </div>
           </div>
           <div className="product-form-top-actions">
-            <button className="product-form-cancel" type="button" onClick={onCancel}><X size={13} /> Batal</button>
-            <button className="product-form-save" type="submit"><CheckCircle2 size={14} /> Simpan Produk</button>
+            <button className="product-form-cancel" type="button" onClick={onCancel} disabled={submitting}><X size={13} /> Batal</button>
+            <button className="product-form-save" type="submit" disabled={submitting}><CheckCircle2 size={14} /> {submitting ? 'Menyimpan...' : 'Simpan Produk'}</button>
           </div>
         </header>
 
@@ -218,7 +242,7 @@ function ProductFormPage({
                 <input
                   required
                   autoFocus
-                  maxLength={80}
+                  maxLength={150}
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   placeholder="Contoh: Minyak Goreng 2 Liter"
@@ -228,23 +252,22 @@ function ProductFormPage({
 
               <div className="product-form-two-columns">
                 <label className="product-form-field">
-                  <span>Kategori Produk <b>*</b></span>
-                  <select required value={category} onChange={(event) => setCategory(event.target.value)}>
-                    {categories.map((item) => <option key={item}>{item}</option>)}
+                  <span>Kategori Produk <small>Opsional</small></span>
+                  <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+                    <option value="">Tanpa kategori</option>
+                    {categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
-                  <button className="product-inline-link" type="button" onClick={addCategory}><Plus size={10} /> +Tambah Kategori</button>
+                  {categoriesError && <small role="alert">{categoriesError}</small>}
                 </label>
 
                 <label className="product-form-field">
-                  <span>Barcode / Kode SKU</span>
+                  <span>Kode SKU <small>Opsional</small></span>
                   <div className="product-input-with-action">
                     <input
-                      value={barcode || sku}
-                      onChange={(event) => {
-                        setBarcode(event.target.value)
-                        setSku(event.target.value)
-                      }}
-                      placeholder="Masukkan barcode atau SKU"
+                      maxLength={100}
+                      value={sku}
+                      onChange={(event) => setSku(event.target.value)}
+                      placeholder="Masukkan kode SKU"
                     />
                     <button
                       type="button"
@@ -272,14 +295,6 @@ function ProductFormPage({
                 </div>
               </fieldset>
 
-              <label className="product-form-field product-location-field">
-                <span>Catatan Letak Rak / Posisi Barang <small>Opsional</small></span>
-                <input
-                  value={location}
-                  onChange={(event) => setLocation(event.target.value)}
-                  placeholder="Contoh: Rak depan, bawah etalase bumbu"
-                />
-              </label>
             </section>
 
             <section className="product-form-card price-product-card">
@@ -291,13 +306,13 @@ function ProductFormPage({
 
               <div className="product-form-two-columns">
                 <label className="product-form-field">
-                  <span>Harga Modal Beli (Kulakan) <CircleHelp size={10} /></span>
-                  <div className="rupiah-input"><b>Rp</b><input type="number" required min="0" value={cost} onChange={(event) => setCost(event.target.value)} /></div>
+                  <span>Harga Modal Beli (Kulakan) <small>Opsional</small></span>
+                  <div className="rupiah-input"><b>Rp</b><input type="number" min="0" step="any" value={cost} onChange={(event) => setCost(event.target.value)} /></div>
                   <small>Modal per 1 kemasan {unit.toLowerCase()}.</small>
                 </label>
                 <label className="product-form-field">
                   <span>Harga Jual Kasir <b>*</b></span>
-                  <div className="rupiah-input sale-price"><b>Rp</b><input type="number" required min="1" value={price} onChange={(event) => setPrice(event.target.value)} /></div>
+                  <div className="rupiah-input sale-price"><b>Rp</b><input type="number" required min="0" step="any" value={price} onChange={(event) => setPrice(event.target.value)} /></div>
                   <small>Harga resmi yang dibayar oleh pembeli.</small>
                 </label>
               </div>
@@ -319,7 +334,7 @@ function ProductFormPage({
                 <label className="product-form-field">
                   <span>Jumlah Stok Tersedia Saat Ini</span>
                   <div className="product-stock-input">
-                    <input type="number" required min="0" value={stock} onChange={(event) => setStock(event.target.value)} />
+                    <input type="number" min="0" step="1" value={stock} onChange={(event) => setStock(event.target.value)} />
                     <span>{unit}</span>
                   </div>
                   <small>Sesuai hitungan fisik saat barang masuk warung.</small>
@@ -327,7 +342,7 @@ function ProductFormPage({
                 <label className="product-form-field">
                   <span>Batas Peringatan Stok Menipis <b className="warning-star">⚠</b></span>
                   <div className="product-stock-input">
-                    <input type="number" min="0" value={minStock} onChange={(event) => setMinStock(event.target.value)} />
+                    <input type="number" min="0" step="1" value={minStock} onChange={(event) => setMinStock(event.target.value)} />
                     <button type="button" onClick={() => setMinStock('5')}>Atur 5</button>
                   </div>
                   <small>Munculkan badge orange jika tersisa {minStock || 0} {unit}.</small>
@@ -367,13 +382,13 @@ function ProductFormPage({
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={dropImage}
               >
-                {imageUrl ? <img src={imageUrl} alt="Pratinjau produk" /> : <ImagePlus size={35} />}
-                {!imageUrl && <strong>Klik untuk Ganti Foto</strong>}
+                {imagePreview ? <img src={imagePreview} alt="Pratinjau produk" /> : <ImagePlus size={35} />}
+                {!imagePreview && <strong>Klik untuk Pilih Foto</strong>}
                 <span>Seret foto barang kemasan dari laptop atau ambil via kamera smartphone.</span>
                 <input
                   ref={fileInput}
                   type="file"
-                  accept="image/*"
+                  accept=".jpg,.jpeg,.png,image/jpeg,image/png"
                   capture="environment"
                   onChange={updateImage}
                 />
@@ -381,7 +396,7 @@ function ProductFormPage({
               <p className="product-image-help">ⓘ Maksimal ukuran file 2 MB (.jpg, .png). Jika tidak memiliki foto, kasir akan otomatis menampilkan ikon ilustrasi kategori sembako.</p>
               <div className="product-photo-actions">
                 <button type="button" onClick={() => fileInput.current?.click()}><ImagePlus size={12} /> Pilih Berkas</button>
-                {imageUrl && <button type="button" className="delete-photo" onClick={() => setImageUrl('')}><Trash2 size={12} /> Hapus</button>}
+                {imageFile && <button type="button" className="delete-photo" onClick={removeImage}><Trash2 size={12} /> Hapus</button>}
               </div>
             </section>
 
@@ -400,8 +415,8 @@ function ProductFormPage({
         <footer className="product-form-footer">
           <span><i /> Data belum tersimpan. Pastikan harga modal &amp; harga kasir telah diverifikasi.</span>
           <div>
-            <button type="button" onClick={onCancel}>Batal</button>
-            <button type="submit"><Save size={13} /> Simpan Produk Baru</button>
+            <button type="button" onClick={onCancel} disabled={submitting}>Batal</button>
+            <button type="submit" disabled={submitting}><Save size={13} /> {submitting ? 'Menyimpan...' : 'Simpan Produk Baru'}</button>
           </div>
         </footer>
       </form>
