@@ -9,16 +9,29 @@ import {
   Search,
   TrendingUp,
 } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../contexts/useAuth'
 import { formatRupiah } from '../data/products'
+import ProductFormPage from './ProductFormPage'
 import {
+  createProduct,
   fetchCategories,
   fetchProducts,
+  ProductApiError,
+  uploadProductImage,
   type ApiCategory,
   type ApiProduct,
-  ProductApiError,
+  type CreateProductPayload,
+  type CreatedApiProduct,
   type ProductPagination,
 } from '../services/productService'
 import './ProductsPage.css'
+
+type ProductsPageProps = {
+  initialProductFormOpen?: boolean
+}
+
+const pendingProductNoticeKey = 'maduraa.products.pending-notice.v1'
 
 function getErrorMessage(
   error: unknown,
@@ -32,7 +45,15 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError'
 }
 
-function ProductsPage() {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function ProductsPage({ initialProductFormOpen = false }: ProductsPageProps) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { user, signOut } = useAuth()
+  const isOwner = user?.role === 'owner'
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState('')
@@ -48,17 +69,29 @@ function ProductsPage() {
   })
   const [categoriesError, setCategoriesError] = useState('')
   const [allProductsTotal, setAllProductsTotal] = useState<number | null>(null)
+  const [refreshVersion, setRefreshVersion] = useState(0)
+  const [saveNotice, setSaveNotice] = useState(
+    () => window.sessionStorage.getItem(pendingProductNoticeKey) ?? '',
+  )
   const [requestState, setRequestState] = useState({
     key: '',
     loading: true,
     error: '',
   })
   const pageSize = 8
-  const requestKey = JSON.stringify([page, search, categoryId])
+  const requestKey = JSON.stringify([page, search, categoryId, refreshVersion])
   const loading =
     requestState.key !== requestKey || requestState.loading
   const error =
     requestState.key === requestKey ? requestState.error : ''
+  const routeSaveNotice =
+    isRecord(location.state) && typeof location.state.productSaveNotice === 'string'
+      ? location.state.productSaveNotice
+      : ''
+
+  useEffect(() => {
+    window.sessionStorage.removeItem(pendingProductNoticeKey)
+  }, [])
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -118,10 +151,65 @@ function ProductsPage() {
       })
 
     return () => controller.abort()
-  }, [categoryId, page, requestKey, search])
+  }, [categoryId, page, refreshVersion, requestKey, search])
 
   const pageCount = Math.max(1, pagination.totalPages)
   const currentPage = Math.min(page, pageCount)
+
+  async function saveNewProduct(
+    payload: CreateProductPayload,
+    image: File | null,
+  ) {
+    let createdProduct: CreatedApiProduct
+    try {
+      createdProduct = await createProduct(payload)
+    } catch (requestError) {
+      if (requestError instanceof ProductApiError && requestError.status === 401) {
+        await signOut()
+        navigate('/login', { replace: true })
+        return
+      }
+      throw requestError
+    }
+
+    let imageWarning = ''
+    if (image) {
+      try {
+        await uploadProductImage(createdProduct.id, image)
+      } catch (requestError) {
+        if (requestError instanceof ProductApiError && requestError.status === 401) {
+          window.sessionStorage.setItem(
+            pendingProductNoticeKey,
+            'Produk berhasil dibuat, tetapi gambar belum berhasil diunggah. Produk tetap tersimpan. Pesan ini akan tampil kembali di daftar produk setelah Anda login.',
+          )
+          await signOut()
+          navigate('/login', { replace: true })
+          return
+        }
+        imageWarning = requestError instanceof Error
+          ? `Produk berhasil dibuat, tetapi foto gagal diunggah: ${requestError.message}`
+          : 'Produk berhasil dibuat, tetapi foto gagal diunggah.'
+      }
+    }
+
+    setSaveNotice(imageWarning || 'Produk berhasil ditambahkan.')
+    setRefreshVersion((version) => version + 1)
+    navigate('/dashboard/products', {
+      replace: true,
+      state: { productSaveNotice: imageWarning || 'Produk berhasil ditambahkan.' },
+    })
+  }
+
+  if (initialProductFormOpen && isOwner) {
+    return (
+      <ProductFormPage
+        categories={categories}
+        categoriesError={categoriesError}
+        onSave={saveNewProduct}
+        onCancel={() => navigate('/dashboard/products')}
+      />
+    )
+  }
 
   function exportProducts() {
     const rows = [
@@ -156,15 +244,23 @@ function ProductsPage() {
           <h2>Daftar Produk Warung</h2>
           <p>Kelola data barang dagangan, harga beli, harga jual, dan stok kelontong.</p>
         </div>
-        <button
+        {isOwner && <button
           className="inventory-add-button"
           type="button"
-          disabled
-          title="Tambah produk akan tersedia setelah Issue #43."
+          onClick={() => {
+            setSaveNotice('')
+            navigate('/dashboard/product-form')
+          }}
         >
           <CirclePlus size={15} /> Tambah Produk Baru
-        </button>
+        </button>}
       </header>
+
+      {(routeSaveNotice || saveNotice) && (
+        <p className="product-form-error" role="status">
+          {routeSaveNotice || saveNotice}
+        </p>
+      )}
 
       <div className="inventory-stats">
         <article>

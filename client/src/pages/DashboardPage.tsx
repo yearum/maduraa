@@ -888,7 +888,7 @@ function DashboardPage({
         ) : activeMenu === 'Produk' ? (
           <Suspense fallback={pageLoadingFallback}>
             <ProductsPage
-              key={initialProductFormOpen ? 'product-form' : 'product-list'}
+              initialProductFormOpen={initialProductFormOpen}
             />
           </Suspense>
         ) : activeMenu === 'Kategori' ? (
