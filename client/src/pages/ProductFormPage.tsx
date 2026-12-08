@@ -1,17 +1,15 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
   Barcode,
   Check,
   CheckCircle2,
   CircleHelp,
-  ImagePlus,
   Lightbulb,
   PackageCheck,
   Save,
   ScanLine,
   Sparkles,
-  Trash2,
   TrendingUp,
   X,
 } from 'lucide-react'
@@ -22,7 +20,7 @@ import './ProductFormPage.css'
 type ProductFormPageProps = {
   categories: ApiCategory[]
   categoriesError: string
-  onSave: (product: CreateProductPayload, image: File | null) => Promise<void>
+  onSave: (product: CreateProductPayload) => Promise<void>
   onCancel: () => void
 }
 
@@ -45,8 +43,6 @@ function ProductFormPage({
   onSave,
   onCancel,
 }: ProductFormPageProps) {
-  const fileInput = useRef<HTMLInputElement>(null)
-  const imagePreviewUrl = useRef('')
   const [name, setName] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [sku, setSku] = useState('')
@@ -55,8 +51,6 @@ function ProductFormPage({
   const [price, setPrice] = useState('')
   const [stock, setStock] = useState('0')
   const [minStock, setMinStock] = useState('5')
-  const [imageFile, setImageFile] = useState<File | null>(null)
-  const [imagePreview, setImagePreview] = useState('')
   const [posEnabled, setPosEnabled] = useState(true)
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -67,47 +61,6 @@ function ProductFormPage({
     ? ((priceValue - costValue) / priceValue) * 100
     : 0
   const profitValue = priceValue - costValue
-
-  useEffect(
-    () => () => {
-      if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
-    },
-    [],
-  )
-
-  function loadImage(file?: File) {
-    if (!file) return
-    if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
-      setFormError('Pilih file gambar dengan format JPG atau PNG.')
-      return
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setFormError('Ukuran foto maksimal 2 MB.')
-      return
-    }
-    if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
-    imagePreviewUrl.current = URL.createObjectURL(file)
-    setImagePreview(imagePreviewUrl.current)
-    setImageFile(file)
-    setFormError('')
-  }
-
-  function removeImage() {
-    if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
-    imagePreviewUrl.current = ''
-    setImagePreview('')
-    setImageFile(null)
-  }
-
-  function updateImage(event: ChangeEvent<HTMLInputElement>) {
-    loadImage(event.target.files?.[0])
-    event.currentTarget.value = ''
-  }
-
-  function dropImage(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault()
-    loadImage(event.dataTransfer.files[0])
-  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -164,13 +117,11 @@ function ProductFormPage({
         ...(purchasePrice === undefined ? {} : { purchase_price: purchasePrice }),
         stock: stockValue,
         unit: trimmedUnit,
-        image_url: null,
         sku: trimmedSku || null,
         is_active: posEnabled,
         min_stock: minStockValue,
         category_id: categoryId || null,
       },
-      imageFile,
     )
       .catch((error: unknown) => {
         setFormError(
@@ -365,41 +316,6 @@ function ProductFormPage({
           </div>
 
           <aside className="product-form-side">
-            <section className="product-form-card product-photo-card">
-              <header className="product-section-title"><span><ImagePlus size={15} /></span><strong>Foto Produk</strong></header>
-              <div
-                className="product-upload-area"
-                role="button"
-                tabIndex={0}
-                aria-label="Pilih atau seret foto produk"
-                onClick={() => fileInput.current?.click()}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault()
-                    fileInput.current?.click()
-                  }
-                }}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={dropImage}
-              >
-                {imagePreview ? <img src={imagePreview} alt="Pratinjau produk" /> : <ImagePlus size={35} />}
-                {!imagePreview && <strong>Klik untuk Pilih Foto</strong>}
-                <span>Seret foto barang kemasan dari laptop atau ambil via kamera smartphone.</span>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  accept=".jpg,.jpeg,.png,image/jpeg,image/png"
-                  capture="environment"
-                  onChange={updateImage}
-                />
-              </div>
-              <p className="product-image-help">ⓘ Maksimal ukuran file 2 MB (.jpg, .png). Jika tidak memiliki foto, kasir akan otomatis menampilkan ikon ilustrasi kategori sembako.</p>
-              <div className="product-photo-actions">
-                <button type="button" onClick={() => fileInput.current?.click()}><ImagePlus size={12} /> Pilih Berkas</button>
-                {imageFile && <button type="button" className="delete-photo" onClick={removeImage}><Trash2 size={12} /> Hapus</button>}
-              </div>
-            </section>
-
             <section className="product-form-card product-tips-card">
               <header><Lightbulb size={15} /><strong>Tips Sukses Warung Madura</strong></header>
               <p>"Pastikan selisih antara harga kulakan dan harga eceran kasir minimal 8% – 15% untuk produk sembako basah/kering guna mencukupi biaya operasional lampu penerangan 24 jam &amp; kebersihan toko."</p>

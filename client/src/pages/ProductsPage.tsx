@@ -18,11 +18,9 @@ import {
   fetchCategories,
   fetchProducts,
   ProductApiError,
-  uploadProductImage,
   type ApiCategory,
   type ApiProduct,
   type CreateProductPayload,
-  type CreatedApiProduct,
   type ProductPagination,
 } from '../services/productService'
 import './ProductsPage.css'
@@ -30,8 +28,6 @@ import './ProductsPage.css'
 type ProductsPageProps = {
   initialProductFormOpen?: boolean
 }
-
-const pendingProductNoticeKey = 'maduraa.products.pending-notice.v1'
 
 function getErrorMessage(
   error: unknown,
@@ -70,9 +66,7 @@ function ProductsPage({ initialProductFormOpen = false }: ProductsPageProps) {
   const [categoriesError, setCategoriesError] = useState('')
   const [allProductsTotal, setAllProductsTotal] = useState<number | null>(null)
   const [refreshVersion, setRefreshVersion] = useState(0)
-  const [saveNotice, setSaveNotice] = useState(
-    () => window.sessionStorage.getItem(pendingProductNoticeKey) ?? '',
-  )
+  const [saveNotice, setSaveNotice] = useState('')
   const [requestState, setRequestState] = useState({
     key: '',
     loading: true,
@@ -88,10 +82,6 @@ function ProductsPage({ initialProductFormOpen = false }: ProductsPageProps) {
     isRecord(location.state) && typeof location.state.productSaveNotice === 'string'
       ? location.state.productSaveNotice
       : ''
-
-  useEffect(() => {
-    window.sessionStorage.removeItem(pendingProductNoticeKey)
-  }, [])
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -156,13 +146,9 @@ function ProductsPage({ initialProductFormOpen = false }: ProductsPageProps) {
   const pageCount = Math.max(1, pagination.totalPages)
   const currentPage = Math.min(page, pageCount)
 
-  async function saveNewProduct(
-    payload: CreateProductPayload,
-    image: File | null,
-  ) {
-    let createdProduct: CreatedApiProduct
+  async function saveNewProduct(payload: CreateProductPayload) {
     try {
-      createdProduct = await createProduct(payload)
+      await createProduct(payload)
     } catch (requestError) {
       if (requestError instanceof ProductApiError && requestError.status === 401) {
         await signOut()
@@ -172,31 +158,11 @@ function ProductsPage({ initialProductFormOpen = false }: ProductsPageProps) {
       throw requestError
     }
 
-    let imageWarning = ''
-    if (image) {
-      try {
-        await uploadProductImage(createdProduct.id, image)
-      } catch (requestError) {
-        if (requestError instanceof ProductApiError && requestError.status === 401) {
-          window.sessionStorage.setItem(
-            pendingProductNoticeKey,
-            'Produk berhasil dibuat, tetapi gambar belum berhasil diunggah. Produk tetap tersimpan. Pesan ini akan tampil kembali di daftar produk setelah Anda login.',
-          )
-          await signOut()
-          navigate('/login', { replace: true })
-          return
-        }
-        imageWarning = requestError instanceof Error
-          ? `Produk berhasil dibuat, tetapi foto gagal diunggah: ${requestError.message}`
-          : 'Produk berhasil dibuat, tetapi foto gagal diunggah.'
-      }
-    }
-
-    setSaveNotice(imageWarning || 'Produk berhasil ditambahkan.')
+    setSaveNotice('Produk berhasil ditambahkan.')
     setRefreshVersion((version) => version + 1)
     navigate('/dashboard/products', {
       replace: true,
-      state: { productSaveNotice: imageWarning || 'Produk berhasil ditambahkan.' },
+      state: { productSaveNotice: 'Produk berhasil ditambahkan.' },
     })
   }
 
@@ -344,7 +310,7 @@ function ProductsPage({ initialProductFormOpen = false }: ProductsPageProps) {
         <table className="inventory-table">
           <thead>
             <tr>
-              <th>FOTO</th><th>NAMA PRODUK</th><th>KATEGORI</th>
+              <th>NAMA PRODUK</th><th>KATEGORI</th>
               <th>HARGA BELI</th><th>HARGA JUAL</th>
               <th>STOK &amp; SATUAN</th><th>STATUS</th><th>AKSI</th>
             </tr>
@@ -352,32 +318,25 @@ function ProductsPage({ initialProductFormOpen = false }: ProductsPageProps) {
           <tbody>
             {categoriesError && (
               <tr>
-                <td className="inventory-empty" colSpan={8} role="alert">
+                <td className="inventory-empty" colSpan={7} role="alert">
                   {categoriesError}
                 </td>
               </tr>
             )}
             {loading ? (
               <tr>
-                <td className="inventory-empty" colSpan={8} role="status">
+                <td className="inventory-empty" colSpan={7} role="status">
                   Memuat produk...
                 </td>
               </tr>
             ) : error ? (
               <tr>
-                <td className="inventory-empty" colSpan={8} role="alert">
+                <td className="inventory-empty" colSpan={7} role="alert">
                   {error}
                 </td>
               </tr>
             ) : products.map((product) => (
               <tr key={product.id}>
-                <td>
-                  <div className="inventory-product-image">
-                    {product.image_url
-                      ? <img src={product.image_url} alt="" />
-                      : <PackageCheck size={19} />}
-                  </div>
-                </td>
                 <td><strong>{product.name}</strong><small>SKU: {product.sku ?? '-'}</small></td>
                 <td><span className="inventory-category">{product.category_name ?? '-'}</span></td>
                 <td>{formatRupiah(Number(product.purchase_price))}</td>
@@ -414,7 +373,7 @@ function ProductsPage({ initialProductFormOpen = false }: ProductsPageProps) {
               </tr>
             ))}
             {!loading && !error && products.length === 0 && (
-              <tr><td className="inventory-empty" colSpan={8}>Produk tidak ditemukan.</td></tr>
+              <tr><td className="inventory-empty" colSpan={7}>Produk tidak ditemukan.</td></tr>
             )}
           </tbody>
         </table>

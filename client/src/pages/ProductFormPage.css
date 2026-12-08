@@ -39,7 +39,6 @@
 .product-section-title,
 .product-input-with-action,
 .product-stock-input,
-.product-photo-actions,
 .product-form-footer,
 .product-form-footer > div {
   display: flex;
@@ -59,7 +58,6 @@
 .product-back-button,
 .product-form-cancel,
 .product-form-save,
-.product-photo-actions button,
 .product-form-footer button {
   display: inline-flex;
   align-items: center;
@@ -412,78 +410,6 @@
 
 .product-pos-toggle button.enabled span {
   transform: translateX(16px);
-}
-
-.product-photo-card {
-  padding: 15px;
-}
-
-.product-photo-card .product-section-title {
-  margin-bottom: 12px;
-}
-
-.product-upload-area {
-  display: flex;
-  min-height: 176px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 13px;
-  border: 1px dashed #b8cce4;
-  border-radius: 8px;
-  background: #f8fbff;
-  color: #6f9bd0;
-  text-align: center;
-  cursor: pointer;
-}
-
-.product-upload-area:hover,
-.product-upload-area:focus-visible {
-  border-color: #71a8e9;
-  outline: none;
-  background: #f1f7ff;
-}
-
-.product-upload-area img {
-  max-width: 100%;
-  max-height: 160px;
-  object-fit: contain;
-}
-
-.product-upload-area strong {
-  color: #3f6eaa;
-  font-size: 11px;
-}
-
-.product-upload-area > span {
-  color: #909bab;
-  font-size: 9px;
-  line-height: 1.5;
-}
-
-.product-upload-area input {
-  display: none;
-}
-
-.product-image-help {
-  color: #929cab;
-  font-size: 9px;
-  line-height: 1.55;
-}
-
-.product-photo-actions {
-  gap: 7px;
-}
-
-.product-photo-actions button {
-  min-height: 29px;
-  padding: 0 9px;
-  font-size: 10px;
-}
-
-.product-photo-actions button.delete-photo {
-  color: #cc514b;
 }
 
 .product-tips-card {

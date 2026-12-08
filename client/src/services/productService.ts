@@ -10,7 +10,6 @@ export type ApiProduct = {
   selling_price: number | string
   stock: number
   unit: string
-  image_url: string | null
   is_active: boolean
   min_stock: number
   created_at: string
@@ -23,7 +22,6 @@ export type CreateProductPayload = {
   purchase_price?: number
   stock: number
   unit: string
-  image_url: null
   sku: string | null
   is_active: boolean
   min_stock: number
@@ -102,7 +100,6 @@ function isApiProduct(value: unknown): value is ApiProduct {
     Number.isFinite(value.stock) &&
     value.stock >= 0 &&
     typeof value.unit === 'string' &&
-    isNullableString(value.image_url) &&
     typeof value.is_active === 'boolean' &&
     typeof value.min_stock === 'number' &&
     Number.isInteger(value.min_stock) &&
@@ -303,34 +300,4 @@ export async function createProduct(
   }
 
   return result.data
-}
-
-export async function uploadProductImage(
-  productId: string,
-  image: File,
-): Promise<void> {
-  const token = await getWriteToken()
-  const formData = new FormData()
-  formData.append('image', image)
-  const url = getBackendApiUrl(
-    `/products/${encodeURIComponent(productId)}/image`,
-  )
-  let response: Response
-
-  try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    })
-  } catch {
-    throw new ProductApiError(
-      'Produk berhasil dibuat, tetapi foto gagal diunggah karena koneksi bermasalah.',
-    )
-  }
-
-  if (!response.ok) {
-    const result: unknown = await response.json().catch(() => null)
-    throw getWriteError(response.status, result)
-  }
 }
