@@ -8,7 +8,6 @@
   stock: number
   minStock?: number
   unit: string
-  imageUrl?: string
   barcode?: string
   location?: string
   posEnabled?: boolean
