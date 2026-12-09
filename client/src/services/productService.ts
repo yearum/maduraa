@@ -23,11 +23,25 @@ export type CreateProductPayload = {
   purchase_price?: number
   stock: number
   unit: string
-  image_url: null
+  image_url: string | null
   sku: string | null
   is_active: boolean
   min_stock: number
   category_id: string | null
+}
+
+export type UpdateProductPayload = Partial<
+  Omit<CreateProductPayload, 'image_url'>
+> & {
+  image_url?: string | null
+}
+
+export type ProductStats = {
+  total_products: number
+  low_stock_count: number
+  out_of_stock_count: number
+  inventory_value: number
+  average_margin: number
 }
 
 export type CreatedApiProduct = Record<string, unknown> & {
@@ -56,6 +70,8 @@ export type ProductListQuery = {
   limit: number
   search?: string
   categoryId?: string
+  status?: 'active' | 'inactive'
+  lowStock?: boolean
 }
 
 export class ProductApiError extends Error {
@@ -137,6 +153,26 @@ function isProductPagination(value: unknown): value is ProductPagination {
   )
 }
 
+function isProductStats(value: unknown): value is ProductStats {
+  return (
+    isRecord(value) &&
+    typeof value.total_products === 'number' &&
+    Number.isInteger(value.total_products) &&
+    value.total_products >= 0 &&
+    typeof value.low_stock_count === 'number' &&
+    Number.isInteger(value.low_stock_count) &&
+    value.low_stock_count >= 0 &&
+    typeof value.out_of_stock_count === 'number' &&
+    Number.isInteger(value.out_of_stock_count) &&
+    value.out_of_stock_count >= 0 &&
+    typeof value.inventory_value === 'number' &&
+    Number.isFinite(value.inventory_value) &&
+    value.inventory_value >= 0 &&
+    typeof value.average_margin === 'number' &&
+    Number.isFinite(value.average_margin)
+  )
+}
+
 function getErrorMessage(status: number): string {
   switch (status) {
     case 400:
@@ -192,6 +228,10 @@ export async function fetchProducts(
   })
   if (query.search?.trim()) params.set('search', query.search.trim())
   if (query.categoryId) params.set('category_id', query.categoryId)
+  if (query.status) params.set('status', query.status)
+  if (query.lowStock !== undefined) {
+    params.set('low_stock', String(query.lowStock))
+  }
 
   const result = await getResponse('/products', params, signal)
   if (
@@ -207,6 +247,27 @@ export async function fetchProducts(
   return {
     data: result.data,
     pagination: result.pagination,
+  }
+}
+
+export async function fetchProductStats(
+  signal?: AbortSignal,
+): Promise<ProductStats> {
+  const result = await getResponse('/products/stats', new URLSearchParams(), signal)
+  if (
+    !isRecord(result) ||
+    result.status !== 'success' ||
+    !isProductStats(result.data)
+  ) {
+    throw new ProductApiError('Format respons statistik produk tidak valid.')
+  }
+
+  return {
+    total_products: Number(result.data.total_products),
+    low_stock_count: Number(result.data.low_stock_count),
+    out_of_stock_count: Number(result.data.out_of_stock_count),
+    inventory_value: Number(result.data.inventory_value),
+    average_margin: Number(result.data.average_margin),
   }
 }
 
@@ -245,7 +306,7 @@ function getWriteError(status: number, result: unknown): ProductApiError {
       )
     case 403:
       return new ProductApiError(
-        'Akses tidak diizinkan untuk menambahkan produk.',
+        'Akses tidak diizinkan untuk mengelola produk.',
         status,
       )
     case 409:
@@ -269,6 +330,121 @@ async function getWriteToken(): Promise<string> {
     )
   }
   return token
+}
+
+function getCategoryWriteError(
+  status: number,
+  result: unknown,
+): ProductApiError {
+  const serverMessage =
+    isRecord(result) && typeof result.message === 'string'
+      ? result.message
+      : ''
+
+  switch (status) {
+    case 400:
+      return new ProductApiError(
+        serverMessage || 'Data kategori tidak valid.',
+        status,
+      )
+    case 401:
+      return new ProductApiError(
+        'Sesi login tidak valid atau sudah berakhir. Silakan masuk kembali.',
+        status,
+      )
+    case 403:
+      return new ProductApiError(
+        serverMessage || 'Akses tidak diizinkan untuk mengelola kategori.',
+        status,
+      )
+    case 404:
+      return new ProductApiError('Kategori tidak ditemukan.', status)
+    case 409:
+      return new ProductApiError(
+        serverMessage || 'Nama kategori sudah digunakan.',
+        status,
+      )
+    default:
+      return new ProductApiError(
+        status >= 500
+          ? 'Server kategori sedang bermasalah. Silakan coba lagi nanti.'
+          : serverMessage || 'Permintaan kategori gagal. Silakan coba lagi.',
+        status,
+      )
+  }
+}
+
+async function writeCategory(
+  method: 'POST' | 'PUT',
+  path: string,
+  name: string,
+): Promise<void> {
+  const token = await getWriteToken()
+  const url = getBackendApiUrl(path)
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name }),
+    })
+  } catch {
+    throw new ProductApiError(
+      'Tidak dapat terhubung ke server kategori. Periksa koneksi internet lalu coba lagi.',
+    )
+  }
+
+  const result: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw getCategoryWriteError(response.status, result)
+  }
+  if (!isRecord(result) || result.status !== 'success') {
+    throw new ProductApiError('Format respons kategori tidak valid.')
+  }
+}
+
+export async function createCategory(name: string): Promise<void> {
+  await writeCategory('POST', '/categories', name)
+}
+
+export async function updateCategory(
+  id: string,
+  name: string,
+): Promise<void> {
+  await writeCategory(
+    'PUT',
+    `/categories/${encodeURIComponent(id)}`,
+    name,
+  )
+}
+
+export async function deleteCategory(id: string): Promise<void> {
+  const token = await getWriteToken()
+  const url = getBackendApiUrl(`/categories/${encodeURIComponent(id)}`)
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new ProductApiError(
+      'Kategori tidak dapat dihapus karena koneksi ke server bermasalah. Periksa koneksi lalu muat ulang kategori sebelum mencoba lagi.',
+    )
+  }
+
+  const result: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw getCategoryWriteError(response.status, result)
+  }
+  if (response.status !== 200 || !isRecord(result) || result.status !== 'success') {
+    throw new ProductApiError('Format respons penghapusan kategori tidak valid.')
+  }
 }
 
 export async function createProduct(
@@ -298,11 +474,77 @@ export async function createProduct(
   if (response.status !== 201) {
     throw new ProductApiError('Server tidak mengembalikan status pembuatan produk yang diharapkan.')
   }
-  if (!isRecord(result) || !isCreatedApiProduct(result.data)) {
+  if (
+    !isRecord(result) ||
+    result.status !== 'success' ||
+    !isCreatedApiProduct(result.data)
+  ) {
     throw new ProductApiError('Format respons produk baru dari server tidak valid.')
   }
 
   return result.data
+}
+
+export async function updateProduct(
+  id: string,
+  payload: UpdateProductPayload,
+): Promise<void> {
+  if (Object.keys(payload).length === 0) {
+    throw new ProductApiError('Pilih setidaknya satu perubahan produk.', 400)
+  }
+
+  const token = await getWriteToken()
+  const url = getBackendApiUrl(`/products/${encodeURIComponent(id)}`)
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    throw new ProductApiError(
+      'Tidak dapat terhubung ke server produk. Periksa koneksi internet lalu coba lagi.',
+    )
+  }
+
+  const result: unknown = await response.json().catch(() => null)
+  if (!response.ok) throw getWriteError(response.status, result)
+  if (
+    !isRecord(result) ||
+    result.status !== 'success' ||
+    !isRecord(result.data) ||
+    result.data.id !== id
+  ) {
+    throw new ProductApiError('Format respons pembaruan produk tidak valid.')
+  }
+}
+
+export async function deleteProduct(id: string): Promise<void> {
+  const token = await getWriteToken()
+  const url = getBackendApiUrl(`/products/${encodeURIComponent(id)}`)
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new ProductApiError(
+      'Tidak dapat terhubung ke server produk. Periksa koneksi internet lalu coba lagi.',
+    )
+  }
+
+  const result: unknown = await response.json().catch(() => null)
+  if (!response.ok) throw getWriteError(response.status, result)
+  if (response.status !== 200 || !isRecord(result) || result.status !== 'success') {
+    throw new ProductApiError('Format respons penghapusan produk tidak valid.')
+  }
 }
 
 export async function uploadProductImage(
@@ -332,5 +574,15 @@ export async function uploadProductImage(
   if (!response.ok) {
     const result: unknown = await response.json().catch(() => null)
     throw getWriteError(response.status, result)
+  }
+
+  const result: unknown = await response.json().catch(() => null)
+  if (
+    !isRecord(result) ||
+    result.status !== 'success' ||
+    !isRecord(result.data) ||
+    typeof result.data.image_url !== 'string'
+  ) {
+    throw new ProductApiError('Format respons unggah gambar produk tidak valid.')
   }
 }

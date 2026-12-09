@@ -1,5 +1,14 @@
 ﻿
-import { lazy, Suspense, useMemo, useState, type SetStateAction } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SetStateAction,
+} from 'react'
 import {
   LayoutDashboard,
   ShoppingBasket,
@@ -22,7 +31,7 @@ import {
   Save,
   Printer,
 } from 'lucide-react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthProfile } from '../hooks/useAuthProfile'
 import { useDemoStore } from '../contexts/useDemoStore'
 import { useAuth } from '../contexts/useAuth'
@@ -50,6 +59,31 @@ import {
   type Product,
 } from '../data/products'
 import { initialDemoSales, type SaleTransaction } from '../data/sales'
+import {
+  createCategory,
+  deleteCategory,
+  fetchCategories,
+  fetchProducts,
+  ProductApiError,
+  updateCategory,
+  type ApiCategory,
+  type ApiProduct,
+} from '../services/productService'
+import {
+  createTransaction,
+  TransactionApiError,
+} from '../services/transactionService'
+import {
+  fetchDashboardSummary,
+  fetchDashboardStats,
+  type DashboardStats,
+  type DashboardSummary,
+} from '../services/dashboardService'
+import {
+  fetchStoreProfile,
+  updateStoreProfile as updateBackendStoreProfile,
+  type StoreProfileApiData,
+} from '../services/profileService'
 import './DashboardPage.css'
 
 const ProductsPage = lazy(() => import('./ProductsPage'))
@@ -57,12 +91,73 @@ const ReportsPage = lazy(() => import('./ReportsPage'))
 const CategoriesPage = lazy(() => import('./CategoriesPage'))
 const OverviewPage = lazy(() => import('./OverviewPage'))
 const pageLoadingFallback = <div role="status" aria-live="polite">Memuat halaman...</div>
+const backendProductPageSize = 100
+const emptyBackendStoreProfile: StoreProfile = {
+  ownerName: '',
+  email: '',
+  phone: '',
+  pin: '',
+  storeName: '',
+  operatingHours: '',
+  address: '',
+  receiptFooter: '',
+}
+
+function toStoreProfile(profile: StoreProfileApiData): StoreProfile {
+  return {
+    ...emptyBackendStoreProfile,
+    ownerName: profile.owner_name,
+    email: profile.email,
+    phone: profile.whatsapp_number ?? '',
+    storeName: profile.store_name,
+  }
+}
+
+type CategoryDeleteRefreshResult = {
+  categoriesRefreshed: boolean
+  productsRefreshed: boolean
+}
+
+type DashboardDataState = {
+  key: string
+  summary?: DashboardSummary
+  stats?: DashboardStats
+  error?: string
+}
+
+async function fetchAllBackendProducts(
+  signal?: AbortSignal,
+): Promise<ApiProduct[]> {
+  const firstPage = await fetchProducts(
+    { page: 1, limit: backendProductPageSize },
+    signal,
+  )
+  const products = [...firstPage.data]
+
+  for (let page = 2; page <= firstPage.pagination.totalPages; page += 1) {
+    const result = await fetchProducts(
+      { page, limit: backendProductPageSize },
+      signal,
+    )
+    products.push(...result.data)
+  }
+
+  return products
+}
 
 type ProfileSettingsProps = {
   profile: StoreProfile
   onChange: (field: keyof StoreProfile, value: string) => void
   onSave: (ownerName: string) => void
   saved: boolean
+  canEdit: boolean
+  isOwner: boolean
+  backendMode: boolean
+  profileReady: boolean
+  profileLoading: boolean
+  profileLoadError: string
+  onRetryProfileLoad: () => void
+  isSaving: boolean
   onLogout: () => Promise<void>
   isLoggingOut: boolean
   saveError: string
@@ -73,6 +168,14 @@ function ProfileSettings({
   onChange,
   onSave,
   saved,
+  canEdit,
+  isOwner,
+  backendMode,
+  profileReady,
+  profileLoading,
+  profileLoadError,
+  onRetryProfileLoad,
+  isSaving,
   onLogout,
   isLoggingOut,
   saveError,
@@ -97,7 +200,18 @@ function ProfileSettings({
           type={type}
           value={profile[key]}
           onChange={(event) => onChange(key, event.target.value)}
-          required
+          required={backendMode ? key === 'storeName' : true}
+          maxLength={
+            key === 'storeName' ? 100 : key === 'phone' ? 15 : undefined
+          }
+          pattern={
+            key === 'phone'
+              ? backendMode
+                ? '(?:08\\d{8,13}|628\\d{8,12})'
+                : '(?:08\\d{8,13}|628\\d{7,12})'
+              : undefined
+          }
+          disabled={!canEdit || (backendMode && !profileReady)}
         />
       </label>
     )
@@ -129,7 +243,9 @@ function ProfileSettings({
           <section className="profile-owner-card">
             <div className="profile-owner-avatar">{initials || 'CM'}</div>
             <h3>{profile.ownerName || 'Nama Pemilik'}</h3>
-            <span className="profile-owner-badge">Pemilik Warung (Owner)</span>
+            <span className="profile-owner-badge">
+              {isOwner ? 'Pemilik Warung (Owner)' : 'Kasir (Cashier)'}
+            </span>
             <div className="profile-account-details">
               <div>
                 <Mail size={13} />
@@ -158,7 +274,7 @@ function ProfileSettings({
             className="profile-form-card"
             onSubmit={(event) => {
               event.preventDefault()
-              onSave(ownerName)
+              if (canEdit) onSave(backendMode ? profile.ownerName : ownerName)
             }}
           >
             <div className="profile-form-heading">
@@ -174,12 +290,14 @@ function ProfileSettings({
                 <span>Nama Pemilik</span>
                 <input
                   type="text"
-                  value={ownerName}
+                  value={backendMode ? profile.ownerName : ownerName}
                   onChange={(event) => {
-                    setOwnerName(event.target.value)
+                    if (!backendMode) setOwnerName(event.target.value)
                     onChange('ownerName', event.target.value)
                   }}
                   required
+                  maxLength={backendMode ? 100 : undefined}
+                  disabled={!canEdit || (backendMode && !profileReady)}
                 />
               </label>
               {field('storeName', 'Nama Warung')}
@@ -202,11 +320,28 @@ function ProfileSettings({
             </button>
 
             <div className="profile-save-row">
+              {profileLoading && (
+                <span role="status">Memuat profil warung...</span>
+              )}
+              {profileLoadError && (
+                <span role="alert">
+                  {profileLoadError}{' '}
+                  <button type="button" onClick={onRetryProfileLoad}>
+                    Coba lagi
+                  </button>
+                </span>
+              )}
               {saveError && <span role="alert">{saveError}</span>}
               {saved && <span role="status">Perubahan profil berhasil diperbarui.</span>}
-              <button className="profile-save-button" type="submit">
-                <Save size={14} /> Simpan Perubahan
-              </button>
+              {canEdit && (
+                <button
+                  className="profile-save-button"
+                  type="submit"
+                  disabled={isSaving || (backendMode && !profileReady)}
+                >
+                  <Save size={14} /> {isSaving ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              )}
             </div>
           </form>
 
@@ -246,6 +381,16 @@ function DashboardPage({
   const isCashier =
     preview.role === 'cashier' ||
     (!preview.role && user?.role === 'cashier')
+  const isProfileOwner =
+    mode === 'backend'
+      ? user?.role === 'owner' && preview.role !== 'cashier'
+      : preview.role
+        ? preview.role === 'owner'
+        : user?.role !== 'cashier'
+  const canEditProfile =
+    mode === 'backend'
+      ? user?.role === 'owner' && preview.role !== 'cashier'
+      : preview.role !== 'cashier' && user?.role !== 'cashier'
   const authProfile = useAuthProfile()
   const accountIdentity = demoMode
     ? `prototype:${authProfile?.identity ?? ''}`
@@ -261,15 +406,53 @@ function DashboardPage({
         ? 'Dashboard'
         : initialSection
   const [localProductList, setLocalProductList] = useState(() =>
-    demoMode && demo.data
+    mode === 'backend'
+      ? []
+      : demoMode && demo.data
       ? demo.data.products
       : demoMode
         ? initialProducts
         : loadProducts(accountIdentity, initialProducts),
   )
-  const productList = demoMode
-    ? demo.data?.products ?? localProductList
-    : localProductList
+  const [backendProductList, setBackendProductList] = useState<Product[]>([])
+  const [backendProductsLoading, setBackendProductsLoading] = useState(
+    mode === 'backend',
+  )
+  const [backendProductsError, setBackendProductsError] = useState('')
+  const apiProductIdByClientId = useRef(new Map<number, string>())
+  const clientProductIdByApiId = useRef(new Map<string, number>())
+  const nextBackendProductId = useRef(-1)
+  const mapBackendProducts = useCallback((products: ApiProduct[]) => {
+    return products.map((product) => {
+      let clientId = clientProductIdByApiId.current.get(product.id)
+      if (clientId === undefined) {
+        clientId = nextBackendProductId.current
+        nextBackendProductId.current -= 1
+        clientProductIdByApiId.current.set(product.id, clientId)
+        apiProductIdByClientId.current.set(clientId, product.id)
+      }
+
+      return {
+        id: clientId,
+        name: product.name,
+        category: product.category_name ?? 'Tanpa Kategori',
+        sku: product.sku ?? '',
+        cost: Number(product.purchase_price),
+        price: Number(product.selling_price),
+        stock: product.stock,
+        minStock: product.min_stock,
+        unit: product.unit,
+        posEnabled: product.is_active,
+        isActive: product.is_active,
+      }
+    })
+  }, [])
+  const productList =
+    mode === 'backend'
+      ? backendProductList
+      : demoMode
+        ? demo.data?.products ?? localProductList
+        : localProductList
   const [localCategories, setLocalCategories] = useState(() =>
     demoMode && demo.data
       ? demo.data.categories
@@ -280,9 +463,36 @@ function DashboardPage({
             productCategories.filter((category) => category !== 'Semua'),
           ),
   )
-  const categories = demoMode
-    ? demo.data?.categories ?? localCategories
-    : localCategories
+  const [apiCategories, setApiCategories] = useState<ApiCategory[]>([])
+  const [apiCategoriesLoading, setApiCategoriesLoading] = useState(
+    mode === 'backend',
+  )
+  const [apiCategoriesError, setApiCategoriesError] = useState('')
+  const [dashboardRefreshVersion, setDashboardRefreshVersion] = useState(0)
+  const dashboardRole =
+    preview.role === 'cashier' ? 'cashier' : user?.role
+  const dashboardRequestKey = `${dashboardRefreshVersion}:${dashboardRole ?? ''}`
+  const [apiDashboardData, setApiDashboardData] =
+    useState<DashboardDataState | null>(null)
+  const currentDashboardData =
+    apiDashboardData?.key === dashboardRequestKey ? apiDashboardData : null
+  const apiDashboardSummary = currentDashboardData?.summary ?? null
+  const apiDashboardStats = currentDashboardData?.stats ?? null
+  const apiDashboardSummaryLoading =
+    mode === 'backend' &&
+    dashboardRole !== undefined &&
+    currentDashboardData === null
+  const apiDashboardSummaryError =
+    currentDashboardData?.error ??
+    (mode === 'backend' && !dashboardRole
+      ? 'Peran akun tidak tersedia untuk memuat dashboard.'
+      : '')
+  const categories =
+    mode === 'backend'
+      ? apiCategories.map((apiCategory) => apiCategory.name)
+      : demoMode
+        ? demo.data?.categories ?? localCategories
+        : localCategories
   const [inactiveCategories, setInactiveCategories] = useState<string[]>([])
   const [localSales, setLocalSales] = useState(() =>
     demoMode && demo.data
@@ -293,6 +503,7 @@ function DashboardPage({
   )
   const sales = demoMode ? demo.data?.sales ?? localSales : localSales
   const [localStoreProfile, setLocalStoreProfile] = useState(() => {
+    if (mode === 'backend') return emptyBackendStoreProfile
     if (demoMode && demo.data) return demo.data.storeProfile
     if (demoMode) {
       return {
@@ -309,12 +520,20 @@ function DashboardPage({
       ...savedProfile,
       ownerName: authProfile?.name ?? savedProfile.ownerName,
       email: identity.includes('@') ? identity : '',
-      phone: identity.startsWith('+62') ? identity : '',
+      phone: '',
     }
   })
   const storeProfile = demoMode
     ? demo.data?.storeProfile ?? localStoreProfile
     : localStoreProfile
+  const [backendProfile, setBackendProfile] =
+    useState<StoreProfileApiData | null>(null)
+  const [backendProfileLoading, setBackendProfileLoading] =
+    useState(mode === 'backend' && Boolean(user))
+  const [backendProfileError, setBackendProfileError] = useState('')
+  const [backendProfileRetry, setBackendProfileRetry] = useState(0)
+  const [isSavingBackendProfile, setIsSavingBackendProfile] = useState(false)
+  const backendProfileDraftVersion = useRef(0)
   const [profileSaved, setProfileSaved] = useState(false)
   const [profileSaveError, setProfileSaveError] = useState('')
   const [dataError, setDataError] = useState('')
@@ -326,8 +545,145 @@ function DashboardPage({
   const [cash, setCash] = useState('0')
   const [discount, setDiscount] = useState(0)
   const [notice, setNotice] = useState('')
+  const [isSubmittingTransaction, setIsSubmittingTransaction] = useState(false)
+  const isSubmittingTransactionRef = useRef(false)
   const [selectedReceipt, setSelectedReceipt] =
     useState<SaleTransaction | null>(null)
+
+  useEffect(() => {
+    if (mode !== 'backend' || !user) return
+
+    const controller = new AbortController()
+    const draftVersionAtRequest = backendProfileDraftVersion.current
+
+    void fetchStoreProfile(controller.signal)
+      .then((profile) => {
+        if (controller.signal.aborted) return
+
+        setBackendProfile(profile)
+        setBackendProfileError('')
+        if (backendProfileDraftVersion.current === draftVersionAtRequest) {
+          setLocalStoreProfile(toStoreProfile(profile))
+        }
+      })
+      .catch((error: unknown) => {
+        if (
+          !controller.signal.aborted &&
+          !(error instanceof Error && error.name === 'AbortError')
+        ) {
+          setBackendProfileError(
+            error instanceof Error
+              ? error.message
+              : 'Profil warung gagal dimuat. Silakan coba lagi.',
+          )
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBackendProfileLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [mode, user, backendProfileRetry])
+
+  useEffect(() => {
+    if (mode !== 'backend') return
+
+    const controller = new AbortController()
+
+    void fetchCategories(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setApiCategories(result)
+      })
+      .catch((error: unknown) => {
+        if (
+          !controller.signal.aborted &&
+          !(error instanceof Error && error.name === 'AbortError')
+        ) {
+          setApiCategoriesError(
+            error instanceof Error
+              ? error.message
+              : 'Kategori gagal dimuat. Silakan coba lagi.',
+          )
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setApiCategoriesLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [mode])
+
+  useEffect(() => {
+    if (mode !== 'backend') return
+
+    const controller = new AbortController()
+
+    void fetchAllBackendProducts(controller.signal)
+      .then((products) => {
+        if (!controller.signal.aborted) {
+          setBackendProductList(mapBackendProducts(products))
+          setBackendProductsError('')
+        }
+      })
+      .catch((error: unknown) => {
+        if (
+          !controller.signal.aborted &&
+          !(error instanceof Error && error.name === 'AbortError')
+        ) {
+          setBackendProductsError(
+            error instanceof Error
+              ? error.message
+              : 'Produk gagal dimuat. Silakan coba lagi.',
+          )
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBackendProductsLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [mapBackendProducts, mode])
+
+  useEffect(() => {
+    if (mode !== 'backend') return
+    if (!dashboardRole) return
+
+    const controller = new AbortController()
+    const request =
+      dashboardRole === 'owner'
+        ? fetchDashboardSummary(controller.signal).then((summary) => {
+            if (!controller.signal.aborted) {
+              setApiDashboardData({ key: dashboardRequestKey, summary })
+            }
+          })
+        : dashboardRole === 'cashier'
+          ? fetchDashboardStats(controller.signal).then((stats) => {
+              if (!controller.signal.aborted) {
+                setApiDashboardData({ key: dashboardRequestKey, stats })
+              }
+            })
+          : Promise.reject(
+              new Error('Peran akun tidak dikenali untuk memuat dashboard.'),
+            )
+
+    void request
+      .catch((error: unknown) => {
+        if (
+          !controller.signal.aborted &&
+          !(error instanceof Error && error.name === 'AbortError')
+        ) {
+          setApiDashboardData({
+            key: dashboardRequestKey,
+            error:
+              error instanceof Error
+                ? error.message
+                : 'Data dashboard gagal dimuat. Silakan coba lagi.',
+          })
+        }
+      })
+
+    return () => controller.abort()
+  }, [dashboardRequestKey, dashboardRole, mode])
 
   function setProductList(products: Product[]) {
     if (demoMode) {
@@ -413,21 +769,31 @@ function DashboardPage({
     }
   }
 
-  const ownerName = authProfile?.name || storeProfile.ownerName
-  const profileForDisplay = {
-    ...storeProfile,
-    ownerName,
-    email: demoMode
-      ? storeProfile.email
-      : authProfile?.identity.includes('@')
-        ? authProfile.identity
-        : '',
-    phone: demoMode
-      ? storeProfile.phone
-      : authProfile?.identity.startsWith('+62')
-        ? authProfile.identity
-        : '',
-  }
+  const ownerName =
+    mode === 'backend'
+      ? storeProfile.ownerName || user?.name || ''
+      : authProfile?.name || storeProfile.ownerName
+  const storeName =
+    mode === 'backend'
+      ? backendProfile?.store_name ??
+        (backendProfileLoading
+          ? 'Memuat profil warung...'
+          : 'Profil warung tidak tersedia')
+      : storeProfile.storeName || 'Nama Warung'
+  const greetingFallback =
+    mode === 'backend' ? 'Pengguna' : 'Pemilik Warung'
+  const profileForDisplay =
+    mode === 'backend'
+      ? storeProfile
+      : {
+          ...storeProfile,
+          ownerName,
+          email: demoMode
+            ? storeProfile.email
+            : authProfile?.identity.includes('@')
+              ? authProfile.identity
+              : '',
+        }
   const ownerInitials = ownerName
     .trim()
     .split(/\s+/)
@@ -450,6 +816,14 @@ function DashboardPage({
   const cashReceivedToday = sales
     .filter((sale) => sale.date === todayKey && sale.payment === 'Tunai')
     .reduce((amount, sale) => amount + sale.total, 0)
+  const backendTodayRevenue =
+    apiDashboardSummary !== null
+      ? Number(apiDashboardSummary.today_revenue)
+      : apiDashboardStats !== null
+        ? Number(apiDashboardStats.today_sales)
+        : null
+  const topbarRevenue =
+    mode === 'backend' ? backendTodayRevenue : cashReceivedToday
 
   const filteredProducts = productList.filter((product) => {
     const matchCategory =
@@ -477,10 +851,12 @@ function DashboardPage({
     [cart, productList],
   )
 
-  const total = Math.max(0, subtotal - discount)
+  const total = Math.max(0, subtotal - (mode === 'backend' ? 0 : discount))
   const cashAmount = Number(cash) || 0
   const change =
     cartItems.length > 0 ? Math.max(0, cashAmount - total) : 0
+  const backendCheckoutBusy =
+    mode === 'backend' && isSubmittingTransaction
 
   function addProduct(product: Product) {
     if (!isProductActive(product) || product.posEnabled === false) {
@@ -561,7 +937,9 @@ function DashboardPage({
     return null
   }
 
-  function saveTransaction() {
+  async function saveTransaction() {
+    if (mode === 'backend' && isSubmittingTransactionRef.current) return
+
     const cartValidationError = getCartValidationError()
     if (cartValidationError) {
       setNotice(cartValidationError)
@@ -575,6 +953,118 @@ function DashboardPage({
 
     if (cashAmount < total) {
       setNotice('Uang yang diterima belum mencukupi.')
+      return
+    }
+
+    if (mode === 'backend') {
+      isSubmittingTransactionRef.current = true
+      setIsSubmittingTransaction(true)
+      setDataError('')
+
+      try {
+        const items = cartItems.map((product) => {
+          const productId = apiProductIdByClientId.current.get(product.id)
+          const quantity = cart[product.id] ?? 0
+          if (!productId) {
+            throw new TransactionApiError(
+              `ID produk ${product.name} dari backend tidak tersedia.`,
+            )
+          }
+          return { product_id: productId, quantity }
+        })
+        const result = await createTransaction(items)
+        const createdAt = new Date(result.transaction.created_at)
+        const date = [
+          createdAt.getFullYear(),
+          String(createdAt.getMonth() + 1).padStart(2, '0'),
+          String(createdAt.getDate()).padStart(2, '0'),
+        ].join('-')
+        const time = `${String(createdAt.getHours()).padStart(2, '0')}:${String(createdAt.getMinutes()).padStart(2, '0')}`
+        const productLines = result.items.map((item) => {
+          const product = cartItems.find(
+            (cartProduct) =>
+              apiProductIdByClientId.current.get(cartProduct.id) ===
+              item.product_id,
+          )
+          if (!product) {
+            throw new TransactionApiError(
+              'Produk pada respons transaksi tidak cocok dengan keranjang.',
+            )
+          }
+          return {
+            productId: product.id,
+            productName: product.name,
+            productCategory: product.category,
+            quantity: item.quantity,
+            unitPrice: Number(item.price),
+            subtotal: Number(item.subtotal),
+            unitCost: product.cost,
+            unit: product.unit,
+          }
+        })
+        const transactionTotal = Number(result.transaction.total_amount)
+        const receivedCash =
+          cashAmount >= transactionTotal ? cashAmount : undefined
+        const transaction: SaleTransaction = {
+          id: String(result.transaction.id),
+          date,
+          time,
+          createdAt: result.transaction.created_at,
+          items: productLines.map(
+            (line) => `${line.productName} (${line.quantity}x)`,
+          ),
+          productLines,
+          total: transactionTotal,
+          profit: productLines.reduce(
+            (amount, line) =>
+              amount +
+              ((line.unitPrice ?? 0) - (line.unitCost ?? 0)) * line.quantity,
+            0,
+          ),
+          ...(receivedCash === undefined ? {} : { cashReceived: receivedCash }),
+          paymentPersisted: false,
+          payment: 'Tunai',
+          status: 'Selesai',
+          cashier: ownerName,
+        }
+
+        setSelectedReceipt(transaction)
+        setCart({})
+        setCash('0')
+        setDiscount(0)
+        setDataError('')
+        setDashboardRefreshVersion((version) => version + 1)
+        const productsRefreshed = await refreshBackendProducts()
+        setNotice(
+          !productsRefreshed
+            ? 'Transaksi berhasil, tetapi stok terbaru gagal dimuat. Periksa koneksi sebelum transaksi berikutnya.'
+            : receivedCash === undefined
+              ? 'Transaksi berhasil, tetapi total backend melebihi uang diterima. Periksa pembayaran secara manual.'
+              : 'Transaksi berhasil dicatat oleh server.',
+        )
+      } catch (error) {
+        if (error instanceof TransactionApiError && error.status === 401) {
+          try {
+            await signOut()
+            navigate('/login', { replace: true })
+          } catch (sessionError) {
+            setDataError(
+              sessionError instanceof Error
+                ? sessionError.message
+                : 'Sesi berakhir dan akun tidak dapat dikeluarkan. Silakan masuk kembali.',
+            )
+          }
+        } else {
+          setDataError(
+            error instanceof Error
+              ? error.message
+              : 'Transaksi gagal dikirim ke server.',
+          )
+        }
+      } finally {
+        isSubmittingTransactionRef.current = false
+        setIsSubmittingTransaction(false)
+      }
       return
     }
 
@@ -674,6 +1164,9 @@ function DashboardPage({
     ) {
       return
     }
+    if (mode === 'backend' && menu === 'Dashboard') {
+      setDashboardRefreshVersion((version) => version + 1)
+    }
     setMenuOverride({ pathname: location.pathname, menu })
 
     if (
@@ -692,8 +1185,12 @@ function DashboardPage({
 
   function updateStoreProfile(field: keyof StoreProfile, value: string) {
     try {
+      if (mode === 'backend') {
+        backendProfileDraftVersion.current += 1
+      }
       setStoreProfile((current) => ({ ...current, [field]: value }))
       setDataError('')
+      setProfileSaveError('')
     } catch (error) {
       setDataError(
         error instanceof Error ? error.message : 'Profil warung gagal disimpan.',
@@ -703,6 +1200,8 @@ function DashboardPage({
   }
 
   function updateCategories(nextCategories: string[]) {
+    if (mode === 'backend') return
+
     try {
       if (!demoMode) saveCategories(accountIdentity, nextCategories)
       setCategories(nextCategories)
@@ -716,6 +1215,82 @@ function DashboardPage({
       setDataError(
         error instanceof Error ? error.message : 'Kategori gagal disimpan.',
       )
+    }
+  }
+
+  async function refreshBackendCategories(): Promise<boolean> {
+    try {
+      const result = await fetchCategories()
+      setApiCategories(result)
+      setApiCategoriesError('')
+      return true
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Kategori gagal dimuat. Silakan coba lagi.'
+      setApiCategoriesError(
+        `Perubahan kategori berhasil disimpan, tetapi daftar kategori gagal diperbarui: ${message}`,
+      )
+      return false
+    }
+  }
+
+  async function createBackendCategory(name: string) {
+    await createCategory(name)
+    await refreshBackendCategories()
+  }
+
+  async function updateBackendCategory(id: string, name: string) {
+    await updateCategory(id, name)
+    await refreshBackendCategories()
+  }
+
+  async function deleteBackendCategory(
+    id: string,
+  ): Promise<CategoryDeleteRefreshResult> {
+    if (mode !== 'backend' || user?.role !== 'owner') {
+      throw new ProductApiError(
+        'Akses tidak diizinkan. Hanya owner yang dapat menghapus kategori.',
+        403,
+      )
+    }
+
+    const category = apiCategories.find((item) => item.id === id)
+    await deleteCategory(id)
+    const [categoriesRefreshed, productsRefreshed] = await Promise.all([
+      refreshBackendCategories(),
+      refreshBackendProducts(),
+    ])
+
+    if (!categoriesRefreshed) {
+      setApiCategories((current) => current.filter((item) => item.id !== id))
+    }
+    if (category) {
+      setCategory((current) =>
+        current === category.name ? 'Semua' : current,
+      )
+    }
+
+    return { categoriesRefreshed, productsRefreshed }
+  }
+
+  async function refreshBackendProducts(): Promise<boolean> {
+    setBackendProductsLoading(true)
+    try {
+      const products = await fetchAllBackendProducts()
+      setBackendProductList(mapBackendProducts(products))
+      setBackendProductsError('')
+      return true
+    } catch (error) {
+      setBackendProductsError(
+        error instanceof Error
+          ? error.message
+          : 'Produk gagal diperbarui. Silakan coba lagi.',
+      )
+      return false
+    } finally {
+      setBackendProductsLoading(false)
     }
   }
 
@@ -736,6 +1311,45 @@ function DashboardPage({
   }
 
   async function saveStoreProfile(updatedOwnerName: string) {
+    if (mode === 'backend') {
+      if (user?.role !== 'owner') {
+        setProfileSaved(false)
+        setProfileSaveError('Hanya owner yang dapat mengubah profil warung.')
+        return
+      }
+      if (!backendProfile) {
+        setProfileSaved(false)
+        setProfileSaveError('Profil belum berhasil dimuat. Coba muat ulang sebelum menyimpan.')
+        return
+      }
+
+      setIsSavingBackendProfile(true)
+      setProfileSaved(false)
+      setProfileSaveError('')
+      try {
+        const updatedProfile = await updateBackendStoreProfile({
+          owner_name: updatedOwnerName,
+          store_name: storeProfile.storeName,
+          whatsapp_number: storeProfile.phone,
+        })
+        const nextProfile = toStoreProfile(updatedProfile)
+        backendProfileDraftVersion.current += 1
+        setBackendProfile(updatedProfile)
+        setLocalStoreProfile(nextProfile)
+        setProfileSaved(true)
+      } catch (error) {
+        setProfileSaved(false)
+        setProfileSaveError(
+          error instanceof Error
+            ? error.message
+            : 'Profil warung gagal disimpan. Silakan coba lagi.',
+        )
+      } finally {
+        setIsSavingBackendProfile(false)
+      }
+      return
+    }
+
     try {
       const updatedProfile = { ...storeProfile, ownerName: updatedOwnerName.trim() }
       if (demoMode) {
@@ -761,21 +1375,26 @@ function DashboardPage({
   }
 
   function updateProducts(nextProducts: Product[]) {
-    try {
-      if (!demoMode) saveProducts(accountIdentity, nextProducts)
-      setProductList(nextProducts)
-      setDataError('')
-    } catch (error) {
-      setDataError(
-        error instanceof Error ? error.message : 'Produk gagal disimpan.',
-      )
-      return
-    }
+    if (!demoMode) saveProducts(accountIdentity, nextProducts)
+    setProductList(nextProducts)
+    setDataError('')
   }
 
-  const cashierCategories = [
-    ...new Set([...productCategories, ...categories]),
-  ].filter((item) => item !== 'Semua')
+  const cashierCategories =
+    mode === 'backend'
+      ? [
+          ...new Set([
+            ...categories,
+            ...productList.map((product) => product.category),
+          ]),
+        ].filter((item) => item !== 'Semua')
+      : [...new Set([...productCategories, ...categories])].filter(
+          (item) => item !== 'Semua',
+        )
+
+  if (activeMenu === 'Profil Warung' && !isProfileOwner) {
+    return <Navigate to="/dashboard" replace />
+  }
 
   return (
     <>
@@ -792,8 +1411,13 @@ function DashboardPage({
         <div className="store-card">
           <Store size={18} />
           <div>
-            <strong>{storeProfile.storeName || 'Nama Warung'}</strong>
-            <span>{ownerName} · ● {storeProfile.operatingHours}</span>
+            <strong>{storeName}</strong>
+            <span>
+              {ownerName}
+              {storeProfile.operatingHours
+                ? ` · ● ${storeProfile.operatingHours}`
+                : ''}
+            </span>
           </div>
         </div>
 
@@ -806,8 +1430,10 @@ function DashboardPage({
               ? [
                   { label: 'Kategori', icon: Shapes },
                   { label: 'Laporan Omzet', icon: ChartNoAxesCombined },
-                  { label: 'Profil Warung', icon: Store },
                 ]
+              : []),
+            ...(isProfileOwner
+              ? [{ label: 'Profil Warung', icon: Store }]
               : []),
           ].map(({ label, icon: Icon }) => (
             <button
@@ -839,7 +1465,7 @@ function DashboardPage({
       <section className="cashier-main">
         <header className="cashier-topbar">
           <div>
-            <h1>Halo, {ownerName || 'Pemilik Warung'}!</h1>
+            <h1>Halo, {ownerName || greetingFallback}!</h1>
             <p>{todayLabel}</p>
           </div>
 
@@ -848,9 +1474,11 @@ function DashboardPage({
               ● Kasir Aktif
             </span>
             <span className="balance-badge">
-            <Wallet size={13} /> Kas transaksi hari ini: {formatRupiah(cashReceivedToday)}
+            <Wallet size={13} /> {mode === 'backend' ? 'Omzet hari ini' : 'Kas transaksi hari ini'}: {topbarRevenue === null ? '—' : formatRupiah(topbarRevenue)}
             </span>
-            <span className="user-avatar" title={ownerName}>{ownerInitials || 'PW'}</span>
+            <span className="user-avatar" title={ownerName}>
+              {ownerInitials || (mode === 'backend' ? '—' : 'PW')}
+            </span>
           </div>
         </header>
 
@@ -861,8 +1489,20 @@ function DashboardPage({
         </div>
         )}
 
-        {(dataError || (demoMode && demo.error)) && (
-          <p className="cashier-notice" role="alert">{dataError || demo.error}</p>
+        {(dataError ||
+          (mode === 'backend' &&
+            backendProfileError &&
+            activeMenu !== 'Profil Warung') ||
+          (demoMode && demo.error)) && (
+          <p className="cashier-notice" role="alert">
+            {dataError ||
+              (mode === 'backend' &&
+                backendProfileError &&
+                activeMenu !== 'Profil Warung'
+                ? backendProfileError
+                : '') ||
+              demo.error}
+          </p>
         )}
 
         {activeMenu === 'Dashboard' ? (
@@ -871,16 +1511,41 @@ function DashboardPage({
               products={productList}
               categories={categories}
               sales={sales}
+              backendMode={mode === 'backend'}
+              apiSummary={apiDashboardSummary ?? undefined}
+              apiStats={apiDashboardStats ?? undefined}
+              topProductsUnavailable={
+                mode === 'backend' &&
+                (preview.role === 'cashier' || user?.role === 'cashier')
+              }
+              summaryLoading={apiDashboardSummaryLoading}
+              summaryError={apiDashboardSummaryError}
               onNavigate={handleMenu}
             />
           </Suspense>
         ) : activeMenu === 'Profil Warung' ? (
           <ProfileSettings
-            key={authProfile?.name ?? storeProfile.ownerName}
+            key={
+              mode === 'backend'
+                ? 'backend-profile'
+                : authProfile?.name ?? storeProfile.ownerName
+            }
             profile={profileForDisplay}
             onChange={updateStoreProfile}
             onSave={saveStoreProfile}
             saved={profileSaved}
+            canEdit={canEditProfile}
+            isOwner={isProfileOwner}
+            backendMode={mode === 'backend'}
+            profileReady={mode !== 'backend' || backendProfile !== null}
+            profileLoading={mode === 'backend' && backendProfileLoading}
+            profileLoadError={mode === 'backend' ? backendProfileError : ''}
+            onRetryProfileLoad={() => {
+              setBackendProfileLoading(true)
+              setBackendProfileError('')
+              setBackendProfileRetry((version) => version + 1)
+            }}
+            isSaving={mode === 'backend' && isSavingBackendProfile}
             onLogout={handleLogout}
             isLoggingOut={isLoggingOut}
             saveError={profileSaveError}
@@ -889,15 +1554,30 @@ function DashboardPage({
           <Suspense fallback={pageLoadingFallback}>
             <ProductsPage
               initialProductFormOpen={initialProductFormOpen}
+              canManageProducts={isProfileOwner}
+              onBackendDataChanged={() =>
+                setDashboardRefreshVersion((version) => version + 1)
+              }
+              localProducts={mode === 'backend' ? undefined : productList}
+              localCategories={mode === 'backend' ? undefined : categories}
+              onLocalProductsChange={mode === 'backend' ? undefined : updateProducts}
             />
           </Suspense>
         ) : activeMenu === 'Kategori' ? (
           <Suspense fallback={pageLoadingFallback}>
             <CategoriesPage
               categories={categories}
+              apiCategories={apiCategories}
               products={productList}
               sales={sales}
               inactiveCategories={inactiveCategories}
+              backendMode={mode === 'backend'}
+              canDeleteCategory={mode === 'backend' && user?.role === 'owner'}
+              loading={apiCategoriesLoading}
+              loadError={apiCategoriesError}
+              onCreateCategory={createBackendCategory}
+              onUpdateCategory={updateBackendCategory}
+              onDeleteCategory={deleteBackendCategory}
               onCategoriesChange={updateCategories}
               onProductsChange={updateProducts}
               onToggleCategory={toggleCategoryStatus}
@@ -906,7 +1586,11 @@ function DashboardPage({
           </Suspense>
         ) : activeMenu === 'Laporan Omzet' ? (
           <Suspense fallback={pageLoadingFallback}>
-            <ReportsPage sales={sales} storeProfile={storeProfile} />
+            <ReportsPage
+              sales={sales}
+              storeProfile={storeProfile}
+              backendMode={mode === 'backend'}
+            />
           </Suspense>
         ) : (
         <div className="cashier-workspace">
@@ -956,56 +1640,66 @@ function DashboardPage({
 
             {activeMenu === 'Transaksi Kasir' && (
               <div className="product-grid">
-                {filteredProducts.map((product) => {
-                  const available =
-                    isProductActive(product) && product.posEnabled !== false
-                  const stockAvailable = product.stock > 0
+                {mode === 'backend' && backendProductsLoading ? (
+                  <p role="status">Memuat produk dari server...</p>
+                ) : mode === 'backend' && backendProductsError ? (
+                  <p role="alert">{backendProductsError}</p>
+                ) : (
+                  filteredProducts.map((product) => {
+                    const active =
+                      product.isActive !== false &&
+                      product.posEnabled !== false
+                    const stockAvailable = product.stock > 0
+                    const available = active && stockAvailable
 
-                  return (
-                    <article
-                      className={`product-card ${
-                        !stockAvailable ? 'out-of-stock' : ''
-                      }`}
-                      key={product.id}
-                    >
-                      <div className="product-meta">
-                        <span>{product.category}</span>
-                        <span className="product-stock-status">
-                          <span className={stockAvailable ? 'stock-badge' : 'stock-empty'}>
-                            {stockAvailable
-                              ? `Stok: ${product.stock} ${product.unit}`
-                              : 'Stok Habis'}
-                          </span>
-                          {!available && (
-                            <span className="stock-empty">Nonaktif</span>
-                          )}
-                        </span>
-                      </div>
-
-                      <h3>{product.name}</h3>
-                      <strong className="product-price">
-                        {formatRupiah(product.price)}
-                      </strong>
-
-                      <button
-                        className="add-product"
-                        disabled={
-                          !available ||
-                          !stockAvailable ||
-                          (cart[product.id] ?? 0) >= product.stock
-                        }
-                        onClick={() => addProduct(product)}
+                    return (
+                      <article
+                        className={`product-card ${
+                          !stockAvailable ? 'out-of-stock' : ''
+                        }`}
+                        key={product.id}
                       >
-                        {available && stockAvailable ? <Plus size={15} /> : null}
-                        {available && stockAvailable
-                          ? 'Tambah'
-                          : 'Produk Tidak Tersedia'}
-                      </button>
-                    </article>
-                  )
-                })}
+                        <div className="product-meta">
+                          <span>{product.category}</span>
+                          <span className="product-stock-status">
+                            <span className={stockAvailable ? 'stock-badge' : 'stock-empty'}>
+                              {stockAvailable
+                                ? `Stok: ${product.stock} ${product.unit}`
+                                : 'Stok Habis'}
+                            </span>
+                            {!active && (
+                              <span className="stock-empty">Nonaktif</span>
+                            )}
+                          </span>
+                        </div>
 
-                {filteredProducts.length === 0 && (
+                        <h3>{product.name}</h3>
+                        {mode === 'backend' && (
+                          <small>SKU: {product.sku || '-'}</small>
+                        )}
+                        <strong className="product-price">
+                          {formatRupiah(product.price)}
+                        </strong>
+
+                        <button
+                          className="add-product"
+                          disabled={
+                            backendCheckoutBusy ||
+                            !available ||
+                            (cart[product.id] ?? 0) >= product.stock
+                          }
+                          onClick={() => addProduct(product)}
+                        >
+                          {available ? <Plus size={15} /> : null}
+                          {available ? 'Tambah' : 'Produk Tidak Tersedia'}
+                        </button>
+                      </article>
+                    )
+                  })
+                )}
+
+                {!(mode === 'backend' && (backendProductsLoading || backendProductsError)) &&
+                  filteredProducts.length === 0 && (
                   <p>Produk tidak ditemukan.</p>
                 )}
               </div>
@@ -1015,7 +1709,9 @@ function DashboardPage({
           <aside className="cart-panel">
             <div className="cart-heading">
               <h2><ShoppingCart size={19} /> Keranjang Belanja</h2>
-              <button onClick={clearCart}>Kosongkan</button>
+              <button onClick={clearCart} disabled={backendCheckoutBusy}>
+                Kosongkan
+              </button>
             </div>
 
             <div className="cart-subheading">
@@ -1041,13 +1737,17 @@ function DashboardPage({
               {cartItems.map((product) => {
                 const quantity = cart[product.id] ?? 0
                 const active =
-                  isProductActive(product) && product.posEnabled !== false
+                  product.isActive !== false &&
+                  product.posEnabled !== false
                 const stockSufficient = product.stock >= quantity
 
                 return (
                   <div className="cart-item" key={product.id}>
                     <div className="cart-item-info">
                       <strong>{product.name}</strong>
+                      {mode === 'backend' && (
+                        <small>SKU: {product.sku || '-'}</small>
+                      )}
                       <span>{formatRupiah(product.price)} / {product.unit}</span>
                       {(!active || !stockSufficient) && (
                         <span className="cart-item-warning">
@@ -1061,6 +1761,7 @@ function DashboardPage({
                     <div className="quantity-control">
                       <button
                         aria-label={`Kurangi ${product.name}`}
+                        disabled={backendCheckoutBusy}
                         onClick={() => updateQuantity(product.id, -1)}
                       >
                         <Minus size={13} />
@@ -1069,6 +1770,7 @@ function DashboardPage({
                       <button
                         aria-label={`Tambah ${product.name}`}
                         disabled={
+                          backendCheckoutBusy ||
                           !active ||
                           !stockSufficient ||
                           quantity >= product.stock
@@ -1101,13 +1803,17 @@ function DashboardPage({
                   type="number"
                   min="0"
                   max={subtotal}
-                  value={discount}
+                  value={mode === 'backend' ? 0 : discount}
+                  disabled={mode === 'backend'}
                   onChange={(event) =>
                     setDiscount(
                       Math.min(subtotal, Math.max(0, Number(event.target.value))),
                     )
                   }
                 />
+                {mode === 'backend' && (
+                  <small>Diskon belum didukung pada checkout backend.</small>
+                )}
               </div>
               <div className="grand-total">
                 <strong>TOTAL HARGA:</strong>
@@ -1124,7 +1830,7 @@ function DashboardPage({
                   type="number"
                   min="0"
                   value={cartItems.length > 0 ? cash : '0'}
-                  disabled={cartItems.length === 0}
+                  disabled={cartItems.length === 0 || backendCheckoutBusy}
                   onChange={(event) => setCash(event.target.value)}
                 />
               </div>
@@ -1141,10 +1847,16 @@ function DashboardPage({
             <button
               className="save-transaction"
               onClick={saveTransaction}
-              disabled={cartItems.length === 0}
+              disabled={
+                cartItems.length === 0 ||
+                (mode === 'backend' && isSubmittingTransaction)
+              }
+              aria-busy={mode === 'backend' && isSubmittingTransaction}
             >
               <CheckCircle size={18} />
-              Simpan Transaksi (Selesai)
+              {mode === 'backend' && isSubmittingTransaction
+                ? 'Memproses Transaksi...'
+                : 'Simpan Transaksi (Selesai)'}
             </button>
 
             <p className="cashier-footnote">

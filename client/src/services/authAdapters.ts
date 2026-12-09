@@ -55,10 +55,13 @@ function identityFromBackend(value: unknown): AuthIdentity {
   const email = value.email
   const name = value.name
   const role = value.role
+  const normalizedRole =
+    typeof role === 'string' ? role.toLowerCase() : undefined
 
   if (
     (typeof id !== 'string' && typeof id !== 'number') ||
-    typeof email !== 'string'
+    typeof email !== 'string' ||
+    (normalizedRole !== 'owner' && normalizedRole !== 'cashier')
   ) {
     throw new Error('Data pengguna dari server tidak lengkap.')
   }
@@ -70,7 +73,7 @@ function identityFromBackend(value: unknown): AuthIdentity {
       typeof name === 'string' && name.trim()
         ? name.trim()
         : email.split('@')[0],
-    ...(typeof role === 'string' ? { role: role.toLowerCase() } : {}),
+    role: normalizedRole,
   }
 }
 
@@ -128,6 +131,10 @@ function saveBackendSession(session: BackendStoredSession | null): void {
 export function getBackendAuthSession(): BackendStoredSession | null {
   if (getAuthMode() !== 'backend') return null
   return readBackendSession()
+}
+
+export function clearBackendAuthSession(): void {
+  saveBackendSession(null)
 }
 
 export function getBackendAuthToken(): string | null {
@@ -333,6 +340,7 @@ export class BackendAuthAdapter implements AuthAdapter {
 
     if (
       !isRecord(result) ||
+      result.status !== 'success' ||
       typeof result.token !== 'string' ||
       !result.token ||
       !isRecord(result.user)
@@ -345,25 +353,10 @@ export class BackendAuthAdapter implements AuthAdapter {
     return user
   }
 
-  async signUp(
-    name: string,
-    email: string,
-    password: string,
-  ): Promise<RegistrationResult> {
-    const response = await fetch(getBackendApiUrl('/auth/register'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, password }),
-    })
-
-    const result = await readBackendResponse(response)
-
-    const identity =
-      isRecord(result) && isRecord(result.user)
-        ? identityFromBackend(result.user)
-        : null
-
-    return { identity, requiresEmailConfirmation: false }
+  async signUp(): Promise<RegistrationResult> {
+    throw new Error(
+      'Pendaftaran akun publik tidak tersedia. Hubungi administrator untuk membuat akun.',
+    )
   }
 
   async updateName(name: string): Promise<void> {
@@ -379,6 +372,43 @@ export class BackendAuthAdapter implements AuthAdapter {
   }
 
   async signOut(): Promise<void> {
+    const current = readBackendSession()
+    if (!current) {
+      saveBackendSession(null)
+      return
+    }
+
+    let response: Response
+    try {
+      response = await fetch(getBackendApiUrl('/auth/logout'), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${current.token}` },
+      })
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') throw error
+      throw new Error(
+        'Tidak dapat menghubungi server untuk mencabut sesi. Silakan coba lagi.',
+        { cause: error },
+      )
+    }
+
+    const result: unknown = await response.json().catch(() => null)
+    if (response.status === 401) {
+      saveBackendSession(null)
+      return
+    }
+    if (
+      !response.ok ||
+      !isRecord(result) ||
+      result.status !== 'success'
+    ) {
+      const message =
+        isRecord(result) && typeof result.message === 'string'
+          ? result.message
+          : 'Server gagal mencabut sesi. Silakan coba lagi.'
+      throw new Error(message)
+    }
+
     saveBackendSession(null)
   }
 }

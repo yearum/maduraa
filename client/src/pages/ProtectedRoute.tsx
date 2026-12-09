@@ -8,6 +8,12 @@ function ProtectedRoute() {
   const demo = useDemoStore()
   const preview = usePreview()
   const location = useLocation()
+  const ownerOnlyPaths = ['/dashboard/profile', '/profile']
+  const isCashier = preview.role === 'cashier' || user?.role === 'cashier'
+
+  if (isCashier && ownerOnlyPaths.includes(location.pathname)) {
+    return <Navigate to="/dashboard" replace />
+  }
 
   if (preview.role === 'cashier') {
     const cashierPaths = [
