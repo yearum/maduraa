@@ -25,12 +25,10 @@ import {
   fetchProducts,
   fetchProductStats,
   ProductApiError,
-  updateProduct,
-  uploadProductImage,
+
   type ApiCategory,
   type ApiProduct,
   type CreateProductPayload,
-  type CreatedApiProduct,
   type ProductPagination,
   type ProductStats,
 } from '../services/productService'
@@ -45,19 +43,6 @@ type ProductsPageProps = {
   canManageProducts?: boolean
 }
 
-type ProductStatsLoadState =
-  | {
-      version: number
-      status: 'success'
-      stats: ProductStats
-    }
-  | {
-      version: number
-      status: 'error'
-      error: string
-    }
-
-const pendingProductNoticeKey = 'maduraa.products.pending-notice.v1'
 
 function getErrorMessage(
   error: unknown,
@@ -147,9 +132,7 @@ function ProductsPage({
   const [productStatsLoadState, setProductStatsLoadState] =
     useState<ProductStatsLoadState | null>(null)
   const [refreshVersion, setRefreshVersion] = useState(0)
-  const [saveNotice, setSaveNotice] = useState(
-    () => window.sessionStorage.getItem(pendingProductNoticeKey) ?? '',
-  )
+  const [saveNotice, setSaveNotice] = useState('')
   const [requestState, setRequestState] = useState({
     key: '',
     loading: true,
@@ -253,10 +236,6 @@ function ProductsPage({
             ) / pricedProducts.length,
     }
   }, [localProducts])
-
-  useEffect(() => {
-    window.sessionStorage.removeItem(pendingProductNoticeKey)
-  }, [])
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -380,82 +359,7 @@ function ProductsPage({
   const pageCount = Math.max(1, displayedPagination.totalPages)
   const currentPage = Math.min(page, pageCount)
 
-  async function saveProduct(
-    payload: CreateProductPayload,
-    image: File | null,
-  ) {
-    if (!backendMode) {
-      if (!onLocalProductsChange) {
-        throw new Error('Penyimpanan produk lokal tidak tersedia.')
-      }
 
-      const existingProduct = editingProduct
-        ? localProducts.find(
-            (product) => product.id === Number(editingProduct.id),
-          )
-        : undefined
-      if (editingProduct && !existingProduct) {
-        throw new Error('Produk lokal yang akan diperbarui tidak ditemukan.')
-      }
-
-      const id =
-        existingProduct?.id ??
-        Math.max(0, ...localProducts.map((product) => product.id)) + 1
-      const imageUrl = image
-        ? await readImageAsDataUrl(image)
-        : payload.image_url ?? undefined
-      const nextProduct: Product = {
-        id,
-        name: payload.name,
-        category:
-          localCategories.find((category) => category === payload.category_id) ??
-          payload.category_id ??
-          'Lainnya',
-        sku: payload.sku ?? '',
-        cost: payload.purchase_price ?? existingProduct?.cost ?? 0,
-        price: payload.selling_price,
-        stock: payload.stock,
-        minStock: payload.min_stock,
-        unit: payload.unit,
-        ...(imageUrl ? { imageUrl } : {}),
-        ...(existingProduct?.barcode
-          ? { barcode: existingProduct.barcode }
-          : {}),
-        ...(existingProduct?.location
-          ? { location: existingProduct.location }
-          : {}),
-        posEnabled: payload.is_active,
-        isActive: payload.is_active,
-      }
-      const nextProducts = existingProduct
-        ? localProducts.map((product) =>
-            product.id === existingProduct.id ? nextProduct : product,
-          )
-        : [...localProducts, nextProduct]
-      onLocalProductsChange(nextProducts)
-
-      const successMessage = `Produk berhasil ${existingProduct ? 'diperbarui' : 'ditambahkan'} pada mode prototype.`
-      setSaveNotice(successMessage)
-      setActionError('')
-      setEditingProduct(null)
-      navigate('/dashboard/products', {
-        replace: true,
-        state: { productSaveNotice: successMessage },
-      })
-      return
-    }
-
-    let productId: string
-    const updated = editingProduct !== null
-    try {
-      if (editingProduct) {
-        await updateProduct(editingProduct.id, payload)
-        productId = editingProduct.id
-      } else {
-        const createdProduct: CreatedApiProduct = await createProduct(payload)
-        productId = createdProduct.id
-      }
-      onBackendDataChanged?.()
     } catch (requestError) {
       if (requestError instanceof ProductApiError && requestError.status === 401) {
         await signOut()
@@ -465,35 +369,7 @@ function ProductsPage({
       throw requestError
     }
 
-    let imageWarning = ''
-    if (image) {
-      try {
-        await uploadProductImage(productId, image)
-      } catch (requestError) {
-        if (requestError instanceof ProductApiError && requestError.status === 401) {
-          window.sessionStorage.setItem(
-            pendingProductNoticeKey,
-            `Produk berhasil ${updated ? 'diperbarui' : 'dibuat'}, tetapi gambar belum berhasil diunggah. Perubahan produk tetap tersimpan. Pesan ini akan tampil kembali di daftar produk setelah Anda login.`,
-          )
-          await signOut()
-          navigate('/login', { replace: true })
-          return
-        }
-        imageWarning = requestError instanceof Error
-          ? `Produk berhasil ${updated ? 'diperbarui' : 'dibuat'}, tetapi foto gagal diunggah: ${requestError.message}`
-          : `Produk berhasil ${updated ? 'diperbarui' : 'dibuat'}, tetapi foto gagal diunggah.`
-      }
-    }
 
-    const successMessage =
-      imageWarning || `Produk berhasil ${updated ? 'diperbarui' : 'ditambahkan'}.`
-    setSaveNotice(successMessage)
-    setActionError('')
-    setEditingProduct(null)
-    setRefreshVersion((version) => version + 1)
-    navigate('/dashboard/products', {
-      replace: true,
-      state: { productSaveNotice: successMessage },
     })
   }
 
@@ -801,7 +677,7 @@ function ProductsPage({
         <table className="inventory-table">
           <thead>
             <tr>
-              <th>FOTO</th><th>NAMA PRODUK</th><th>KATEGORI</th>
+              <th>NAMA PRODUK</th><th>KATEGORI</th>
               <th>HARGA BELI</th><th>HARGA JUAL</th>
               <th>STOK &amp; SATUAN</th><th>STATUS</th><th>AKSI</th>
             </tr>
@@ -809,32 +685,23 @@ function ProductsPage({
           <tbody>
             {displayedCategoriesError && (
               <tr>
-                <td className="inventory-empty" colSpan={8} role="alert">
-                  {displayedCategoriesError}
                 </td>
               </tr>
             )}
             {backendMode && loading ? (
               <tr>
-                <td className="inventory-empty" colSpan={8} role="status">
+                <td className="inventory-empty" colSpan={7} role="status">
                   Memuat produk...
                 </td>
               </tr>
             ) : backendMode && error ? (
               <tr>
-                <td className="inventory-empty" colSpan={8} role="alert">
+                <td className="inventory-empty" colSpan={7} role="alert">
                   {error}
                 </td>
               </tr>
             ) : displayedProducts.map((product) => (
               <tr key={product.id}>
-                <td>
-                  <div className="inventory-product-image">
-                    {product.image_url
-                      ? <img src={product.image_url} alt="" />
-                      : <PackageCheck size={19} />}
-                  </div>
-                </td>
                 <td><strong>{product.name}</strong><small>SKU: {product.sku ?? '-'}</small></td>
                 <td><span className="inventory-category">{product.category_name ?? '-'}</span></td>
                 <td>{formatRupiah(Number(product.purchase_price))}</td>
@@ -905,9 +772,6 @@ function ProductsPage({
                 </td>
               </tr>
             ))}
-            {(!backendMode || (!loading && !error)) &&
-              displayedProducts.length === 0 && (
-              <tr><td className="inventory-empty" colSpan={8}>Produk tidak ditemukan.</td></tr>
             )}
           </tbody>
         </table>
