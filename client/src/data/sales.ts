@@ -11,12 +11,14 @@
     productCategory?: string
     unitPrice?: number
     unitCost?: number
+    subtotal?: number
     unit?: string
   }[]
   total: number
   profit: number
   discount?: number
   cashReceived?: number
+  paymentPersisted?: boolean
   payment: 'Tunai'
   status: 'Selesai'
   cashier: string

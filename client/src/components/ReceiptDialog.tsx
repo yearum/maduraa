@@ -5,8 +5,24 @@ import { formatRupiah } from '../data/products'
 import type { SaleTransaction } from '../data/sales'
 import './ReceiptDialog.css'
 
+export type BackendReceipt = {
+  source: 'backend'
+  id: string
+  date: string
+  time: string
+  items: string[]
+  productLines: {
+    productId: string
+    quantity: number
+    productName: string
+    unitPrice: number
+    subtotal: number
+  }[]
+  total: number
+}
+
 type ReceiptDialogProps = {
-  sale: SaleTransaction
+  sale: SaleTransaction | BackendReceipt
   storeProfile: StoreProfile
   onClose: () => void
 }
@@ -20,6 +36,8 @@ function formatReceiptDate(date: string): string {
 }
 
 function ReceiptDialog({ sale, storeProfile, onClose }: ReceiptDialogProps) {
+  const isBackendReceipt = 'source' in sale
+
   useEffect(() => {
     document.body.classList.add('receipt-print-active')
     return () => document.body.classList.remove('receipt-print-active')
@@ -58,7 +76,9 @@ function ReceiptDialog({ sale, storeProfile, onClose }: ReceiptDialogProps) {
           <div className="receipt-print-meta">
             <span>No: {sale.id}</span>
             <span>{formatReceiptDate(sale.date)} · {sale.time}</span>
-            <span>Kasir: {sale.cashier}</span>
+            <span>
+              Kasir: {isBackendReceipt ? 'Tidak tersedia dari server' : sale.cashier}
+            </span>
           </div>
 
           <hr />
@@ -78,7 +98,8 @@ function ReceiptDialog({ sale, storeProfile, onClose }: ReceiptDialogProps) {
                 )
               }
 
-              const lineTotal = line.unitPrice * line.quantity
+              const lineTotal =
+                line.subtotal ?? line.unitPrice * line.quantity
 
               return (
                 <div
@@ -98,7 +119,7 @@ function ReceiptDialog({ sale, storeProfile, onClose }: ReceiptDialogProps) {
           </div>
 
           <hr />
-          {sale.discount ? (
+          {!isBackendReceipt && sale.discount ? (
             <div className="receipt-print-total">
               <span>Subtotal</span>
               <span>
@@ -112,7 +133,7 @@ function ReceiptDialog({ sale, storeProfile, onClose }: ReceiptDialogProps) {
             <strong>TOTAL</strong>
             <strong>{formatRupiah(sale.total)}</strong>
           </div>
-          {sale.cashReceived !== undefined && (
+          {!isBackendReceipt && sale.cashReceived !== undefined && (
             <div className="receipt-print-total">
               <span>Tunai</span>
               <span>{formatRupiah(sale.cashReceived)}</span>
@@ -121,7 +142,22 @@ function ReceiptDialog({ sale, storeProfile, onClose }: ReceiptDialogProps) {
             </div>
           )}
           <div className="receipt-print-thanks">
-            <span>Pembayaran: {sale.payment}</span>
+            {isBackendReceipt ? (
+              <span>Pembayaran tidak tersedia dari server.</span>
+            ) : (
+              <>
+                <span>
+                  {sale.paymentPersisted === false
+                    ? `Pembayaran lokal: ${sale.payment}`
+                    : `Pembayaran: ${sale.payment}`}
+                </span>
+                {sale.paymentPersisted === false && (
+                  <span>
+                    Uang tunai dan kembalian hanya ditampilkan lokal, bukan disimpan di server.
+                  </span>
+                )}
+              </>
+            )}
             <span>{storeProfile.receiptFooter}</span>
           </div>
         </article>

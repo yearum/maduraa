@@ -14,7 +14,10 @@ import {
   X,
 } from 'lucide-react'
 import { formatRupiah } from '../data/products'
-import type { ApiCategory, CreateProductPayload } from '../services/productService'
+import type {
+  ApiCategory,
+  CreateProductPayload,
+} from '../services/productService'
 import './ProductFormPage.css'
 
 type ProductFormPageProps = {
@@ -170,7 +173,9 @@ function ProductFormPage({
             </button>
             <div>
             <h2>Tambah Produk Baru</h2>
-              <p>Masukkan rincian informasi barang dagangan baru untuk etalase dan kasir toko.</p>
+              <p>
+                Masukkan rincian informasi barang dagangan baru untuk etalase dan kasir toko.
+              </p>
             </div>
           </div>
           <div className="product-form-top-actions">

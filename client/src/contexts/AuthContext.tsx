@@ -13,9 +13,9 @@ import {
   updateCurrentAuthProfile,
 } from '../services/authService'
 import {
+  clearBackendAuthSession,
   getBackendAuthIdentity,
   getBackendAuthSession,
-  getAuthAdapter,
   identityFromSupabaseSession,
   type AuthIdentity,
 } from '../services/authAdapters'
@@ -97,7 +97,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           const result: unknown = await response.json().catch(() => null)
 
           if (!response.ok) {
-            await getAuthAdapter('backend').signOut()
+            clearBackendAuthSession()
             throw new Error(
               isRecord(result) && typeof result.message === 'string'
                 ? result.message
@@ -107,8 +107,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
           if (
             !isRecord(result) ||
+            result.status !== 'success' ||
             !isRecord(result.user)
           ) {
+            clearBackendAuthSession()
             throw new Error('Data profil dari server tidak valid.')
           }
 
@@ -119,8 +121,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
           if (
             (typeof id !== 'string' && typeof id !== 'number') ||
-            typeof email !== 'string'
+            typeof email !== 'string' ||
+            typeof role !== 'string' ||
+            !['owner', 'cashier'].includes(role.toLowerCase())
           ) {
+            clearBackendAuthSession()
             throw new Error('Data pengguna dari server tidak lengkap.')
           }
 
@@ -128,9 +133,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
             ...storedSession.user,
             id: String(id),
             email,
-            ...(typeof role === 'string'
-              ? { role: role.toLowerCase() }
-              : {}),
+            role: role.toLowerCase(),
           }
 
           // Perbarui informasi pengguna yang tersimpan tanpa mengganti nama

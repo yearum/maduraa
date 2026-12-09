@@ -7,7 +7,7 @@ const Dashboard = lazy(() => import('../App'))
 function DashboardRoute() {
   const { mode } = useAuth()
 
-  if (mode === 'prototype') {
+  if (mode === 'prototype' || mode === 'backend') {
     return <DashboardPage initialSection="Laporan Omzet" />
   }
 
