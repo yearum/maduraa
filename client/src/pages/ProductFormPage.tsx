@@ -16,7 +16,6 @@ import {
 import { formatRupiah } from '../data/products'
 import type {
   ApiCategory,
-  ApiProduct,
   CreateProductPayload,
 } from '../services/productService'
 import './ProductFormPage.css'
@@ -24,6 +23,7 @@ import './ProductFormPage.css'
 type ProductFormPageProps = {
   categories: ApiCategory[]
   categoriesError: string
+  onSave: (product: CreateProductPayload) => Promise<void>
   onCancel: () => void
 }
 
@@ -43,11 +43,18 @@ const units = [
 function ProductFormPage({
   categories,
   categoriesError,
-  product,
   onSave,
   onCancel,
 }: ProductFormPageProps) {
-
+  const [name, setName] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const [sku, setSku] = useState('')
+  const [unit, setUnit] = useState('pcs')
+  const [cost, setCost] = useState('')
+  const [price, setPrice] = useState('')
+  const [stock, setStock] = useState('0')
+  const [minStock, setMinStock] = useState('5')
+  const [posEnabled, setPosEnabled] = useState(true)
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -113,7 +120,6 @@ function ProductFormPage({
         ...(purchasePrice === undefined ? {} : { purchase_price: purchasePrice }),
         stock: stockValue,
         unit: trimmedUnit,
-
         sku: trimmedSku || null,
         is_active: posEnabled,
         min_stock: minStockValue,
@@ -140,7 +146,7 @@ function ProductFormPage({
       <nav className="product-form-breadcrumb" aria-label="Breadcrumb">
         <button type="button" onClick={onCancel}>Manajemen Produk</button>
         <span>›</span>
-        <strong>{product ? 'Edit Produk' : 'Tambah Produk Baru'}</strong>
+        <strong>Tambah Produk Baru</strong>
       </nav>
 
       <form
@@ -166,17 +172,15 @@ function ProductFormPage({
               <ArrowLeft size={17} />
             </button>
             <div>
-            <h2>{product ? 'Edit Produk' : 'Tambah Produk Baru'}</h2>
+            <h2>Tambah Produk Baru</h2>
               <p>
-                {product
-                  ? 'Perbarui rincian barang dagangan untuk etalase dan kasir toko.'
-                  : 'Masukkan rincian informasi barang dagangan baru untuk etalase dan kasir toko.'}
+                Masukkan rincian informasi barang dagangan baru untuk etalase dan kasir toko.
               </p>
             </div>
           </div>
           <div className="product-form-top-actions">
             <button className="product-form-cancel" type="button" onClick={onCancel} disabled={submitting}><X size={13} /> Batal</button>
-            <button className="product-form-save" type="submit" disabled={submitting}><CheckCircle2 size={14} /> {submitting ? 'Menyimpan...' : product ? 'Simpan Perubahan' : 'Simpan Produk'}</button>
+            <button className="product-form-save" type="submit" disabled={submitting}><CheckCircle2 size={14} /> {submitting ? 'Menyimpan...' : 'Simpan Produk'}</button>
           </div>
         </header>
 
@@ -330,10 +334,10 @@ function ProductFormPage({
         </div>
 
         <footer className="product-form-footer">
-          <span><i /> {product ? 'Perubahan belum tersimpan.' : 'Data belum tersimpan.'} Pastikan harga modal &amp; harga kasir telah diverifikasi.</span>
+          <span><i /> Data belum tersimpan. Pastikan harga modal &amp; harga kasir telah diverifikasi.</span>
           <div>
             <button type="button" onClick={onCancel} disabled={submitting}>Batal</button>
-            <button type="submit" disabled={submitting}><Save size={13} /> {submitting ? 'Menyimpan...' : product ? 'Simpan Perubahan' : 'Simpan Produk Baru'}</button>
+            <button type="submit" disabled={submitting}><Save size={13} /> {submitting ? 'Menyimpan...' : 'Simpan Produk Baru'}</button>
           </div>
         </footer>
       </form>

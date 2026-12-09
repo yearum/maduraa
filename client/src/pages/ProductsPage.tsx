@@ -43,6 +43,18 @@ type ProductsPageProps = {
   canManageProducts?: boolean
 }
 
+type ProductStatsLoadState =
+  | {
+      version: number
+      status: 'success'
+      stats: ProductStats
+    }
+  | {
+      version: number
+      status: 'error'
+      error: string
+    }
+
 
 function getErrorMessage(
   error: unknown,
@@ -72,27 +84,11 @@ function toApiProduct(product: Product): ApiProduct {
     selling_price: product.price,
     stock: product.stock,
     unit: product.unit,
-    image_url: product.imageUrl ?? null,
     is_active: product.isActive !== false && product.posEnabled !== false,
     min_stock: product.minStock ?? DEFAULT_MIN_STOCK,
     created_at: '',
     updated_at: '',
   }
-}
-
-function readImageAsDataUrl(image: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result)
-      } else {
-        reject(new Error('Foto produk tidak dapat dibaca.'))
-      }
-    }
-    reader.onerror = () => reject(new Error('Foto produk tidak dapat dibaca.'))
-    reader.readAsDataURL(image)
-  })
 }
 
 function ProductsPage({
@@ -114,7 +110,6 @@ function ProductsPage({
   const [stockFilter, setStockFilter] = useState('all')
   const [page, setPage] = useState(1)
   const [products, setProducts] = useState<ApiProduct[]>([])
-  const [editingProduct, setEditingProduct] = useState<ApiProduct | null>(null)
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null)
   const [updatingStatusProductId, setUpdatingStatusProductId] =
     useState<string | null>(null)
@@ -359,7 +354,46 @@ function ProductsPage({
   const pageCount = Math.max(1, displayedPagination.totalPages)
   const currentPage = Math.min(page, pageCount)
 
+  async function saveProduct(payload: CreateProductPayload) {
+    if (!isOwner) {
+      throw new Error('Hanya owner yang dapat menambahkan produk.')
+    }
 
+    if (!backendMode) {
+      if (!onLocalProductsChange) {
+        throw new Error('Penyimpanan produk lokal tidak tersedia.')
+      }
+
+      const successMessage = 'Produk berhasil ditambahkan pada mode prototype.'
+      const nextProduct: Product = {
+        id: Math.max(0, ...localProducts.map((product) => product.id)) + 1,
+        name: payload.name,
+        category:
+          localCategories.find((category) => category === payload.category_id) ??
+          payload.category_id ??
+          'Lainnya',
+        sku: payload.sku ?? '',
+        cost: payload.purchase_price ?? 0,
+        price: payload.selling_price,
+        stock: payload.stock,
+        minStock: payload.min_stock,
+        unit: payload.unit,
+        posEnabled: payload.is_active,
+        isActive: payload.is_active,
+      }
+
+      onLocalProductsChange([...localProducts, nextProduct])
+      setSaveNotice(successMessage)
+      setActionError('')
+      navigate('/dashboard/products', {
+        replace: true,
+        state: { productSaveNotice: successMessage },
+      })
+      return
+    }
+
+    try {
+      await createProduct(payload)
     } catch (requestError) {
       if (requestError instanceof ProductApiError && requestError.status === 401) {
         await signOut()
@@ -369,7 +403,14 @@ function ProductsPage({
       throw requestError
     }
 
-
+    const successMessage = 'Produk berhasil ditambahkan.'
+    onBackendDataChanged?.()
+    setSaveNotice(successMessage)
+    setActionError('')
+    setRefreshVersion((version) => version + 1)
+    navigate('/dashboard/products', {
+      replace: true,
+      state: { productSaveNotice: successMessage },
     })
   }
 
@@ -430,84 +471,46 @@ function ProductsPage({
     }
   }
 
-  async function toggleProductStatus(product: ApiProduct) {
-    if (!isOwner || updatingStatusProductId !== null) return
+  function toggleProductStatus(product: ApiProduct) {
+    if (!isOwner || backendMode || updatingStatusProductId !== null) return
 
     setUpdatingStatusProductId(product.id)
     setActionError('')
     setSaveNotice('')
-    if (!backendMode) {
-      try {
-        if (!onLocalProductsChange) {
-          throw new Error('Penyimpanan produk lokal tidak tersedia.')
-        }
-        onLocalProductsChange(
-          localProducts.map((item) =>
-            item.id === Number(product.id)
-              ? {
-                  ...item,
-                  isActive: !product.is_active,
-                  posEnabled: !product.is_active,
-                }
-              : item,
-          ),
-        )
-        setSaveNotice(
-          product.is_active
-            ? 'Produk berhasil dinonaktifkan.'
-            : 'Produk berhasil diaktifkan.',
-        )
-      } catch (requestError) {
-        setActionError(getErrorMessage(requestError))
-      } finally {
-        setUpdatingStatusProductId(null)
-      }
-      return
-    }
-
     try {
-      await updateProduct(product.id, { is_active: !product.is_active })
+      if (!onLocalProductsChange) {
+        throw new Error('Penyimpanan produk lokal tidak tersedia.')
+      }
+      onLocalProductsChange(
+        localProducts.map((item) =>
+          item.id === Number(product.id)
+            ? {
+                ...item,
+                isActive: !product.is_active,
+                posEnabled: !product.is_active,
+              }
+            : item,
+        ),
+      )
       setSaveNotice(
         product.is_active
           ? 'Produk berhasil dinonaktifkan.'
           : 'Produk berhasil diaktifkan.',
       )
-      onBackendDataChanged?.()
-      setRefreshVersion((version) => version + 1)
     } catch (requestError) {
-      if (requestError instanceof ProductApiError && requestError.status === 401) {
-        try {
-          await signOut()
-          navigate('/login', { replace: true })
-        } catch (sessionError) {
-          setActionError(
-            sessionError instanceof Error
-              ? sessionError.message
-              : 'Sesi berakhir dan akun tidak dapat dikeluarkan.',
-          )
-        }
-      } else {
-        setActionError(getErrorMessage(requestError))
-      }
+      setActionError(getErrorMessage(requestError))
     } finally {
       setUpdatingStatusProductId(null)
     }
   }
 
-  if ((editingProduct || initialProductFormOpen) && isOwner) {
+  if (initialProductFormOpen && isOwner) {
     return (
       <ProductFormPage
         categories={displayedCategories}
         categoriesError={displayedCategoriesError}
-        product={editingProduct ?? undefined}
         onSave={saveProduct}
-        onCancel={() => {
-          if (editingProduct) {
-            setEditingProduct(null)
-          } else {
-            navigate('/dashboard/products')
-          }
-        }}
+        onCancel={() => navigate('/dashboard/products')}
       />
     )
   }
@@ -685,6 +688,8 @@ function ProductsPage({
           <tbody>
             {displayedCategoriesError && (
               <tr>
+                <td className="inventory-empty" colSpan={7} role="alert">
+                  {displayedCategoriesError}
                 </td>
               </tr>
             )}
@@ -722,28 +727,21 @@ function ProductsPage({
                       <>
                         <button
                           aria-label={`Edit ${product.name}`}
-                          title={`Edit ${product.name}`}
+                          title="Pengubahan produk belum tersedia."
                           type="button"
-                          disabled={
-                            deletingProductId !== null ||
-                            updatingStatusProductId !== null
-                          }
-                          onClick={() => {
-                            setActionError('')
-                            setSaveNotice('')
-                            setEditingProduct(product)
-                          }}
+                          disabled
                         ><Pencil size={13} /></button>
                         <button
                           className={`inventory-status-toggle ${product.is_active ? 'deactivate' : 'activate'}`}
                           type="button"
                           aria-label={`${product.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${product.name}`}
                           disabled={
+                            backendMode ||
                             deletingProductId !== null ||
                             updatingStatusProductId !== null
                           }
                           aria-busy={updatingStatusProductId === product.id}
-                          onClick={() => void toggleProductStatus(product)}
+                          onClick={() => toggleProductStatus(product)}
                         >
                           {updatingStatusProductId === product.id
                             ? 'Menyimpan...'
@@ -772,7 +770,14 @@ function ProductsPage({
                 </td>
               </tr>
             ))}
-            )}
+            {!(backendMode && (loading || error)) &&
+              displayedProducts.length === 0 && (
+                <tr>
+                  <td className="inventory-empty" colSpan={7}>
+                    Produk tidak ditemukan.
+                  </td>
+                </tr>
+              )}
           </tbody>
         </table>
         <footer className="inventory-pagination">

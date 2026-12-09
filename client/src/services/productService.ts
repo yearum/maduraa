@@ -28,12 +28,6 @@ export type CreateProductPayload = {
   category_id: string | null
 }
 
-export type UpdateProductPayload = Partial<
-  Omit<CreateProductPayload, 'image_url'>
-> & {
-  image_url?: string | null
-}
-
 export type ProductStats = {
   total_products: number
   low_stock_count: number
@@ -480,4 +474,36 @@ export async function createProduct(
   }
 
   return result.data
+}
+
+export async function deleteProduct(id: string): Promise<void> {
+  const token = await getWriteToken()
+  const url = getBackendApiUrl(`/products/${encodeURIComponent(id)}`)
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new ProductApiError(
+      'Tidak dapat terhubung ke server produk. Periksa koneksi internet lalu coba lagi.',
+    )
+  }
+
+  const result: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    if (response.status === 409) {
+      const message =
+        isRecord(result) && typeof result.message === 'string'
+          ? result.message
+          : 'Produk tidak dapat dihapus karena masih digunakan.'
+      throw new ProductApiError(message, response.status)
+    }
+    throw getWriteError(response.status, result)
+  }
+  if (response.status !== 200 || !isRecord(result) || result.status !== 'success') {
+    throw new ProductApiError('Format respons penghapusan produk tidak valid.')
+  }
 }
