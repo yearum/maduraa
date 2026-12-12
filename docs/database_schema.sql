@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
+
 CREATE TABLE IF NOT EXISTS transaction_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   transaction_id UUID REFERENCES transactions(id),
