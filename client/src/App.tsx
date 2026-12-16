@@ -4,6 +4,7 @@ import { getOmzetList, type OmzetRecord } from './services/omzetService'
 function App() {
   const [omzetData, setOmzetData] = useState<OmzetRecord[]>([])
   const [loading, setLoading] = useState<boolean>(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
     const fetchData = async () => {
@@ -11,6 +12,7 @@ function App() {
         const data = await getOmzetList()
         setOmzetData(data)
       } catch (err) {
+        setLoadError('Data transaksi gagal dimuat. Silakan coba lagi.')
         console.error('Gagal memuat data transaksi:', err)
       } finally {
         setLoading(false)
@@ -26,6 +28,8 @@ function App() {
 
       {loading ? (
         <p>Memuat data dari Supabase...</p>
+      ) : loadError ? (
+        <p role="alert">{loadError}</p>
       ) : (
         <div>
           <h2>Daftar Transaksi</h2>
