@@ -1,47 +1,29 @@
-<<<<<<< HEAD
 import { useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-=======
-import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
->>>>>>> ac27dea (test: implement frontend authentication unit testing)
 import {
   Store,
   Eye,
   EyeOff,
   ArrowRightToLine,
   CircleAlert,
-  CheckCircle,
 } from 'lucide-react'
-<<<<<<< HEAD
 import { usePreview } from '../contexts/usePreview'
-import type { PreviewRole } from '../contexts/previewTypes'
-=======
-import {
-  AuthError,
-  getAuthErrorMessage,
-  validateUsername,
-} from '../services/authService'
 import { useAuth } from '../contexts/useAuth'
-import { useDemoStore } from '../contexts/useDemoStore'
->>>>>>> ac27dea (test: implement frontend authentication unit testing)
+import type { PreviewRole } from '../contexts/previewTypes'
 import './LoginPage.css'
 
 function LoginPage() {
   const navigate = useNavigate()
-<<<<<<< HEAD
   const location = useLocation()
   const preview = usePreview()
-=======
-  const { mode, user, signIn, signOut, loading: authLoading, error: authError } = useAuth()
-  const demo = useDemoStore()
->>>>>>> ac27dea (test: implement frontend authentication unit testing)
+  const { signIn } = useAuth()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [usernameError, setUsernameError] = useState('')
   const [passwordError, setPasswordError] = useState('')
-  const [submitMessage, setSubmitMessage] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const previewEnabled = import.meta.env.DEV
 
   useEffect(() => {
@@ -62,28 +44,18 @@ function LoginPage() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-<<<<<<< HEAD
     setUsernameError('')
     setPasswordError('')
-    setSubmitMessage('')
+    setAuthError('')
     let hasValidationError = false
 
     if (!username.trim()) {
       setUsernameError('Username wajib diisi.')
-=======
-    if (isLoading || authLoading) return
+      hasValidationError = true
+    }
 
-    setUsernameError('')
-    setPasswordError('')
-    setSubmitError('')
-
-    const normalizedUsername = username.trim()
-    let hasValidationError = false
-
-    const usernameValidationError = validateUsername(normalizedUsername)
-    if (usernameValidationError) {
-      setUsernameError(usernameValidationError)
->>>>>>> ac27dea (test: implement frontend authentication unit testing)
+    if (/\s/.test(username.trim())) {
+      setUsernameError('Username tidak boleh mengandung spasi.')
       hasValidationError = true
     }
 
@@ -94,43 +66,19 @@ function LoginPage() {
 
     if (hasValidationError) return
 
-<<<<<<< HEAD
-    setSubmitMessage(
-      'Username dan kata sandi lolos validasi. Autentikasi akan dihubungkan pada tahap integrasi backend.',
-=======
-    setIsLoading(true)
-
-    try {
-      const signedInUser = await signIn(normalizedUsername, password)
-      if (mode === 'prototype') {
-        try {
-          demo.startSession(signedInUser.name, signedInUser.identifier)
-        } catch (error) {
-          await signOut()
-          throw error
-        }
-      }
-      navigate('/dashboard', { replace: true })
-    } catch (loginError) {
-      if (loginError instanceof AuthError) {
-        setSubmitError(loginError.message)
-      } else {
-        setSubmitError(getAuthErrorMessage(loginError))
-      }
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  if (authLoading) {
-    return (
-      <main className="login-page">
-        <section className="login-card" role="status">
-          Memeriksa sesi akun...
-        </section>
-      </main>
->>>>>>> ac27dea (test: implement frontend authentication unit testing)
-    )
+    setIsSubmitting(true)
+    void signIn(username.trim(), password)
+      .then(() => {
+        navigate('/dashboard', { replace: true })
+      })
+      .catch((error: unknown) => {
+        setAuthError(
+          error instanceof Error
+            ? error.message
+            : 'Username atau kata sandi salah.',
+        )
+      })
+      .finally(() => setIsSubmitting(false))
   }
 
   return (
@@ -141,10 +89,10 @@ function LoginPage() {
           <p>Catat transaksi dan pantau omzet warung dengan mudah</p>
         </header>
 
-        {submitMessage && (
-          <div className="login-alert login-success" role="status">
-            <CheckCircle size={16} aria-hidden="true" />
-            <span>{submitMessage}</span>
+        {authError && (
+          <div className="login-alert" role="alert">
+            <CircleAlert size={16} aria-hidden="true" />
+            <span>{authError}</span>
           </div>
         )}
 
@@ -162,11 +110,7 @@ function LoginPage() {
                 onChange={(event) => {
                   setUsername(event.target.value)
                   setUsernameError('')
-<<<<<<< HEAD
-                  setSubmitMessage('')
-=======
-                  setSubmitError('')
->>>>>>> ac27dea (test: implement frontend authentication unit testing)
+                  setAuthError('')
                 }}
                 autoComplete="username"
                 aria-invalid={Boolean(usernameError)}
@@ -176,11 +120,7 @@ function LoginPage() {
               <Store size={16} aria-hidden="true" />
             </div>
             {usernameError && (
-<<<<<<< HEAD
               <p className="password-hint" id="username-error">
-=======
-              <p className="password-hint" id="username-error" role="alert">
->>>>>>> ac27dea (test: implement frontend authentication unit testing)
                 <CircleAlert size={12} aria-hidden="true" />
                 {usernameError}
               </p>
@@ -200,7 +140,7 @@ function LoginPage() {
                 onChange={(event) => {
                   setPassword(event.target.value)
                   setPasswordError('')
-                  setSubmitMessage('')
+                  setAuthError('')
                 }}
                 autoComplete="current-password"
                 aria-invalid={Boolean(passwordError)}
@@ -231,8 +171,10 @@ function LoginPage() {
           <button
             className="login-submit"
             type="submit"
+            disabled={isSubmitting}
+            aria-busy={isSubmitting}
           >
-            <span>Masuk ke Warung</span>
+            <span>{isSubmitting ? 'Sedang masuk...' : 'Masuk ke Warung'}</span>
             <ArrowRightToLine size={17} />
           </button>
         </form>
@@ -249,16 +191,10 @@ function LoginPage() {
           </div>
         )}
 
-<<<<<<< HEAD
         <aside className="login-help">
           <p>Gunakan username dan kata sandi yang diberikan.</p>
           <strong>Autentikasi akun akan tersedia setelah integrasi backend.</strong>
         </aside>
-=======
-        <footer className="login-footer">
-          Akun dibuat oleh Owner atau Franchise Manager.
-        </footer>
->>>>>>> ac27dea (test: implement frontend authentication unit testing)
       </section>
     </main>
   )
