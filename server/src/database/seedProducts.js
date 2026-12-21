@@ -1,8 +1,9 @@
 import pool from '../config/db.js';
 
 const seedProducts = async () => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await client.query('BEGIN');
     // Serialize concurrent runs so sample products cannot be inserted twice.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('maduraa-seed-products'))");
@@ -140,11 +141,14 @@ const seedProducts = async () => {
     await client.query('COMMIT');
     console.log('Seeder kategori dan produk Toko Madura selesai dijalankan.');
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (client) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
     console.error('Gagal melakukan seeding:', err.message);
+    process.exitCode = 1;
   } finally {
-    client.release();
-    pool.end();
+    client?.release();
+    await pool.end();
   }
 };
 

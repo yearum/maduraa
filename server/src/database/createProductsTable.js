@@ -65,8 +65,9 @@ const createProductsTable = async () => {
     console.log('Tabel products dengan relasi categories berhasil disiapkan.');
   } catch (err) {
     console.error('Gagal membuat tabel products:', err.message);
+    process.exitCode = 1;
   } finally {
-    pool.end();
+    await pool.end();
   }
 };
 

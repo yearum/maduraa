@@ -29,8 +29,9 @@ const addProductSkuActiveMinStock = async () => {
     console.log('Kolom SKU, status aktif, dan stok minimum produk berhasil ditambahkan.');
   } catch (err) {
     console.error('Gagal menambahkan kolom manajemen produk:', err.message);
+    process.exitCode = 1;
   } finally {
-    pool.end();
+    await pool.end();
   }
 };
 

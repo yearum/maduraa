@@ -14,8 +14,9 @@ const createCategoriesTable = async () => {
     console.log('Tabel categories berhasil dibuat atau sudah ada.');
   } catch (err) {
     console.error('Gagal membuat tabel categories:', err.message);
+    process.exitCode = 1;
   } finally {
-    pool.end();
+    await pool.end();
   }
 };
 
