@@ -504,7 +504,7 @@ Authorization: Bearer {{ownerToken}}
 ### ==========================================
 # Menulis data dan mengurangi stok. Jalankan HANYA di DB lokal/dev.
 # SESUAIKAN body transaksi (items / product_id / quantity / payment_method)
-# dengan docs/api-specification.md atau transactionRoutes.js.
+# dengan docs/api_specifications.md atau transactionRoutes.js.
 
 ### Buat produk uji dengan stok (owner) -> 201
 # @name createTxProduct
