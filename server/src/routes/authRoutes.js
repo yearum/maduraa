@@ -1,18 +1,13 @@
-import express from 'express';
-import { getMe, loginUser, registerUser } from '../controllers/authController.js';
+﻿import express from 'express';
+import { getMe, loginUser, logoutUser } from '../controllers/authController.js';
+import loginRateLimit from '../middlewares/loginRateLimit.js';
 import verifyToken from '../middlewares/verifyToken.js';
+import { validateLogin } from '../middlewares/validateRequest.js';
 
 const router = express.Router();
 
-router.post('/register', registerUser);
-router.post('/login', loginUser);
-router.get('/profile', verifyToken, (req, res) =>
-  res.status(200).json({
-    success: true,
-    message: 'Akses diizinkan ke rute terproteksi',
-    user: req.user,
-  }),
-);
+router.post('/login', loginRateLimit, validateLogin, loginUser);
+router.post('/logout', verifyToken, logoutUser);
 router.get('/me', verifyToken, getMe);
 
 export default router;

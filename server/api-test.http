@@ -1,54 +1,1187 @@
 @baseUrl = http://localhost:5000/api/v1
-@testName = {{$dotenv MADURAA_TEST_NAME}}
-@testEmail = {{$dotenv MADURAA_TEST_EMAIL}}
-@testPassword = {{$dotenv MADURAA_TEST_PASSWORD}}
 
-### Register a test account (run only when a new account is needed).
-POST {{baseUrl}}/auth/register
-Content-Type: application/json
+# Kredensial dibaca dari server/.env (tidak ikut ter-commit)
+@ownerEmail = {{$dotenv OWNER_EMAIL}}
+# Ganti dengan id kategori dari GET /categories di database lokal
+@categoryId = ISI_UUID_KATEGORI
+@ownerPassword = {{$dotenv OWNER_PASSWORD}}
+@cashierEmail = {{$dotenv CASHIER_EMAIL}}
+@cashierPassword = {{$dotenv CASHIER_PASSWORD}}
 
-{
-  "name": "{{testName}}",
-  "email": "{{testEmail}}",
-  "password": "{{testPassword}}"
-}
+# Urutan pakai: jalankan "Login owner" dan "Login cashier" dulu,
+# baru request lainnya. Bagian 10 (LOGOUT) dan 11 (RATE LIMIT) paling akhir
+# karena mencabut token cashier dan bisa memblokir login sementara.
+#
+# Daftar bagian:
+#   1  Login berhasil
+#   2  Login gagal & register dihapus
+#   3  Akses terproteksi (auth)
+#   4  Kategori
+#   5  Produk - CRUD (#46)
+#   5B Produk - upload gambar (#47)
+#   5C Produk - hapus produk uji
+#   6  Transaksi, dashboard summary & laporan penjualan
+#   6B Transaksi - buat data untuk bukti dashboard (Pertemuan 12)
+#   6C Dashboard stats (Pertemuan 12)
+#   7  Search, filter & pagination produk (#48)
+#      plus SKU, status, stok minimum, and statistics (#42)
+#   8  Sanitasi input (Pertemuan 12)
+#   9  CORS (Pertemuan 12)
+#   9B Profil warung (#70)
+#   10 Logout & token direvokasi
+#   11 Rate limit login
+#
+# Bagian 5B (upload gambar) membutuhkan file uji di folder ./test-assets/
+# (relatif terhadap lokasi file .http ini):
+#   kecil.jpg, kecil.png  -> gambar kecil (< 100 KB)
+#   besar.jpg             -> gambar lebih dari 2 MB
+#   dokumen.pdf           -> PDF apa saja
+#   palsu.jpg             -> file teks biasa yang diganti nama menjadi .jpg
+# Jangan commit folder test-assets/.
+#
+# Bagian 9B (profil warung) membutuhkan migrasi sudah dijalankan:
+#   cd server && npm run db:add-store-profile
+#
+# PERINGATAN: bagian 5, 5B, 6B, 9B menulis data ke database.
+# Jalankan hanya pada database lokal/dev, bukan database bersama/produksi.
 
-### Login
-# @name login
+### ==========================================
+### 1. LOGIN BERHASIL
+### ==========================================
+
+### Login owner -> 200, ada token, role = owner
+# @name loginOwner
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 {
-  "email": "{{testEmail}}",
-  "password": "{{testPassword}}"
+  "email": "{{ownerEmail}}",
+  "password": "{{ownerPassword}}"
 }
 
-### Run login first, then send protected requests.
-@token = {{login.response.body.token}}
+### Login cashier -> 200, ada token, role = cashier
+# @name loginCashier
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
 
+{
+  "email": "{{cashierEmail}}",
+  "password": "{{cashierPassword}}"
+}
+###
+@ownerToken = {{loginOwner.response.body.$.token}}
+@cashierToken = {{loginCashier.response.body.$.token}}
+
+### ==========================================
+### 2. LOGIN GAGAL & REGISTER DIHAPUS
+### ==========================================
+
+### Password salah -> 401
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{ownerEmail}}",
+  "password": "PasswordSalah123"
+}
+
+### Email tidak terdaftar -> 401
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "tidakada@example.com",
+  "password": "apapun123"
+}
+
+### Body kosong -> 400
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{}
+
+### Field password hilang -> 400
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{ownerEmail}}"
+}
+
+### Register harus 404 (atau 405)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Test User",
+  "email": "baru@example.com",
+  "password": "Password123!"
+}
+
+### ==========================================
+### 3. AKSES TERPROTEKSI (AUTH)
+### ==========================================
+
+### Tanpa token -> 401
 GET {{baseUrl}}/auth/me
-Authorization: Bearer {{token}}
+
+### Token invalid -> 401
+GET {{baseUrl}}/auth/me
+Authorization: Bearer token.ngawur.123
+
+### Token owner valid -> 200, role = owner
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{ownerToken}}
+
+### Token cashier valid -> 200, role = cashier
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{cashierToken}}
+
+### ==========================================
+### 4. KATEGORI
+### ==========================================
+
+### Lihat kategori (owner) -> 200
+GET {{baseUrl}}/categories
+Authorization: Bearer {{ownerToken}}
+
+### Lihat kategori (cashier) -> 200
+GET {{baseUrl}}/categories
+Authorization: Bearer {{cashierToken}}
+
+### Buat kategori (owner) -> 201
+# Sesuaikan jika aturan role di kode Anda berbeda
+POST {{baseUrl}}/categories
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Makanan"
+}
+
+### Buat kategori (cashier) -> 403 jika khusus owner
+POST {{baseUrl}}/categories
+Content-Type: application/json
+Authorization: Bearer {{cashierToken}}
+
+{
+  "name": "Minuman"
+}
+
+### ==========================================
+### 5. PRODUK - CRUD (#46)
+### ==========================================
+
+### Lihat produk (owner) -> 200
+GET {{baseUrl}}/products
+Authorization: Bearer {{ownerToken}}
+
+### Lihat produk (cashier) -> 200
+GET {{baseUrl}}/products
+Authorization: Bearer {{cashierToken}}
+
+### Lihat produk tanpa token -> 401
+GET {{baseUrl}}/products
+
+### Buat produk (owner) -> 201, simpan id-nya
+# Jika field wajib lain diminta (mis. kategori/stok), sesuaikan body ini.
+# @name createProduct
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Uji HTTP",
+  "selling_price": 15000,
+  "sku": "HTTP-PRODUK-001",
+  "is_active": true,
+  "min_stock": 5
+}
+###
+@productId = {{createProduct.response.body.$.data.id}}
+
+### SKU duplikat dari createProduct -> 409
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Duplikat SKU",
+  "selling_price": 15000,
+  "sku": "HTTP-PRODUK-001"
+}
+
+### UUID kategori valid tetapi tidak terdaftar -> 400
+# Pastikan UUID ini belum ada di tabel categories pada DB lokal/dev.
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Kategori Tidak Ada",
+  "selling_price": 15000,
+  "category_id": "00000000-0000-4000-8000-000000000000"
+}
+
+### Buat produk, harga negatif -> 400
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Salah",
+  "selling_price": -1
+}
+
+### Buat produk, harga string -> 400
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Salah",
+  "selling_price": "abc"
+}
+
+### Buat produk, harga null -> 400
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Salah",
+  "selling_price": null
+}
+
+### Buat produk (cashier) -> 403
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{cashierToken}}
+
+{
+  "name": "Produk Cashier",
+  "selling_price": 1000
+}
+
+### Detail produk -> 200
+GET {{baseUrl}}/products/{{productId}}
+Authorization: Bearer {{ownerToken}}
+
+### Detail produk (cashier) -> 200
+GET {{baseUrl}}/products/{{productId}}
+Authorization: Bearer {{cashierToken}}
+
+### Detail produk, UUID tidak valid -> 400
+GET {{baseUrl}}/products/bukan-uuid
+Authorization: Bearer {{ownerToken}}
+
+### Detail produk, UUID tidak ada -> 404
+GET {{baseUrl}}/products/00000000-0000-4000-8000-000000000000
+Authorization: Bearer {{ownerToken}}
+
+### Ubah produk (owner) -> 200
+PUT {{baseUrl}}/products/{{productId}}
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "selling_price": 16000
+}
+
+### Ubah produk, body kosong -> 400
+PUT {{baseUrl}}/products/{{productId}}
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{}
+
+### Ubah produk, harga tidak valid -> 400
+PUT {{baseUrl}}/products/{{productId}}
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "selling_price": -500
+}
+
+### Ubah produk, UUID tidak ada -> 404
+PUT {{baseUrl}}/products/00000000-0000-4000-8000-000000000000
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "selling_price": 16000
+}
+
+### Ubah produk (cashier) -> 403
+PUT {{baseUrl}}/products/{{productId}}
+Content-Type: application/json
+Authorization: Bearer {{cashierToken}}
+
+{
+  "selling_price": 17000
+}
+
+### ==========================================
+### 5B. PRODUK - UPLOAD GAMBAR (#47)
+### ==========================================
+
+### Upload JPG valid (owner) -> 200, image_url terisi
+# Buka image_url di browser dan cek file di Supabase Storage > product-images
+POST {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{ownerToken}}
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="image"; filename="kecil.jpg"
+Content-Type: image/jpeg
+
+< ./test-assets/kecil.jpg
+------Maduraa--
+
+### Upload ulang PNG (owner) -> 200, file lama harus hilang dari bucket
+POST {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{ownerToken}}
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="image"; filename="kecil.png"
+Content-Type: image/png
+
+< ./test-assets/kecil.png
+------Maduraa--
+
+### Detail produk setelah upload -> 200, image_url terisi
+GET {{baseUrl}}/products/{{productId}}
+Authorization: Bearer {{ownerToken}}
+
+### File lebih dari 2 MB -> 413
+POST {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{ownerToken}}
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="image"; filename="besar.jpg"
+Content-Type: image/jpeg
+
+< ./test-assets/besar.jpg
+------Maduraa--
+
+### PDF -> 400
+POST {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{ownerToken}}
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="image"; filename="dokumen.pdf"
+Content-Type: application/pdf
+
+< ./test-assets/dokumen.pdf
+------Maduraa--
+
+### File teks bernama .jpg (magic bytes palsu) -> 400
+POST {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{ownerToken}}
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="image"; filename="palsu.jpg"
+Content-Type: image/jpeg
+
+< ./test-assets/palsu.jpg
+------Maduraa--
+
+### Tanpa file (field lain saja) -> 400
+POST {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{ownerToken}}
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="catatan"
+
+halo
+------Maduraa--
+
+### Upload tanpa token -> 401
+POST {{baseUrl}}/products/{{productId}}/image
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="image"; filename="kecil.jpg"
+Content-Type: image/jpeg
+
+< ./test-assets/kecil.jpg
+------Maduraa--
+
+### Upload (cashier) -> 403
+POST {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{cashierToken}}
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="image"; filename="kecil.jpg"
+Content-Type: image/jpeg
+
+< ./test-assets/kecil.jpg
+------Maduraa--
+
+### Upload, UUID tidak valid -> 400
+POST {{baseUrl}}/products/bukan-uuid/image
+Authorization: Bearer {{ownerToken}}
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="image"; filename="kecil.jpg"
+Content-Type: image/jpeg
+
+< ./test-assets/kecil.jpg
+------Maduraa--
+
+### Upload, produk tidak ada -> 404
+POST {{baseUrl}}/products/00000000-0000-4000-8000-000000000000/image
+Authorization: Bearer {{ownerToken}}
+Content-Type: multipart/form-data; boundary=----Maduraa
+
+------Maduraa
+Content-Disposition: form-data; name="image"; filename="kecil.jpg"
+Content-Type: image/jpeg
+
+< ./test-assets/kecil.jpg
+------Maduraa--
+
+### ==========================================
+### 5C. PRODUK - HAPUS PRODUK UJI
+### ==========================================
+# Setelah selesai, hapus juga file hasil tes di Supabase Storage > product-images.
+# Menghapus produk TIDAK otomatis menghapus file gambarnya.
+
+### Hapus produk (cashier) -> 403
+DELETE {{baseUrl}}/products/{{productId}}
+Authorization: Bearer {{cashierToken}}
+
+### Hapus produk (owner) -> 200
+DELETE {{baseUrl}}/products/{{productId}}
+Authorization: Bearer {{ownerToken}}
+
+### Detail setelah dihapus -> 404
+GET {{baseUrl}}/products/{{productId}}
+Authorization: Bearer {{ownerToken}}
+
+### Hapus produk yang sudah tidak ada -> 404
+DELETE {{baseUrl}}/products/{{productId}}
+Authorization: Bearer {{ownerToken}}
+
+### Hapus produk, UUID tidak valid -> 400
+DELETE {{baseUrl}}/products/bukan-uuid
+Authorization: Bearer {{ownerToken}}
+
+### ==========================================
+### 6. TRANSAKSI, DASHBOARD SUMMARY & LAPORAN PENJUALAN
+### ==========================================
+
+### Transaksi (owner) -> 200, semua transaksi
+GET {{baseUrl}}/transactions
+Authorization: Bearer {{ownerToken}}
+
+### Transaksi (cashier) -> 200, semua transaksi (sesuai PR #39)
+GET {{baseUrl}}/transactions
+Authorization: Bearer {{cashierToken}}
+
+### Dashboard summary (owner) -> 200
+GET {{baseUrl}}/dashboard/summary
+Authorization: Bearer {{ownerToken}}
+
+### Dashboard summary (cashier) -> 403 karena khusus owner
+GET {{baseUrl}}/dashboard/summary
+Authorization: Bearer {{cashierToken}}
+
+### Laporan penjualan (owner) -> 200
+GET {{baseUrl}}/reports/sales
+Authorization: Bearer {{ownerToken}}
+
+### ==========================================
+### 6B. TRANSAKSI - BUAT DATA UNTUK BUKTI DASHBOARD (Pertemuan 12)
+### ==========================================
+# Menulis data dan mengurangi stok. Jalankan HANYA di DB lokal/dev.
+# SESUAIKAN body transaksi (items / product_id / quantity / payment_method)
+# dengan docs/api_specifications.md atau transactionRoutes.js.
+
+### Buat produk uji dengan stok (owner) -> 201
+# @name createTxProduct
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Uji Transaksi",
+  "purchase_price": 8000,
+  "selling_price": 12000,
+  "stock": 50,
+  "unit": "pcs"
+}
 
 ###
-GET {{baseUrl}}/auth/profile
-Authorization: Bearer {{token}}
+@txProductId = {{createTxProduct.response.body.$.data.id}}
 
-### Categories
-GET {{baseUrl}}/categories
-Authorization: Bearer {{token}}
+### Buat transaksi pertama (cashier) -> 201/200
+POST {{baseUrl}}/transactions
+Content-Type: application/json
+Authorization: Bearer {{cashierToken}}
 
-### Products
-GET {{baseUrl}}/products
-Authorization: Bearer {{token}}
+{
+  "items": [
+    { "product_id": "{{txProductId}}", "quantity": 2 }
+  ],
+  "payment_method": "cash"
+}
 
-### Transactions
-GET {{baseUrl}}/transactions
-Authorization: Bearer {{token}}
+### Buat transaksi kedua (owner) -> 201/200
+POST {{baseUrl}}/transactions
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
 
-### Dashboard summary
-GET {{baseUrl}}/dashboard/summary
-Authorization: Bearer {{token}}
+{
+  "items": [
+    { "product_id": "{{txProductId}}", "quantity": 3 }
+  ],
+  "payment_method": "cash"
+}
 
-### Sales report
-GET {{baseUrl}}/reports/sales?type=monthly
-Authorization: Bearer {{token}}
+### Transaksi quantity di luar rentang INTEGER -> 400
+POST {{baseUrl}}/transactions
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "items": [
+    { "product_id": "{{txProductId}}", "quantity": 99999999999 }
+  ],
+  "payment_method": "cash"
+}
+
+### Transaksi quantity nol -> 400
+POST {{baseUrl}}/transactions
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "items": [
+    { "product_id": "{{txProductId}}", "quantity": 0 }
+  ],
+  "payment_method": "cash"
+}
+
+### ==========================================
+### 6C. DASHBOARD STATS (Pertemuan 12)
+### ==========================================
+
+### Stats (owner) -> 200, semua field berupa number
+# Setelah 6B: today_transactions dan today_sales harus > 0.
+# SCREENSHOT hasil request ini sebagai bukti (tutupi token jika terlihat).
+GET {{baseUrl}}/dashboard/stats
+Authorization: Bearer {{ownerToken}}
+
+### Stats (cashier) -> 200
+GET {{baseUrl}}/dashboard/stats
+Authorization: Bearer {{cashierToken}}
+
+### Stats tanpa token -> 401
+GET {{baseUrl}}/dashboard/stats
+
+### Stats token invalid -> 401
+GET {{baseUrl}}/dashboard/stats
+Authorization: Bearer token.ngawur.123
+
+### Stats dengan threshold kustom -> 200, low_stock berubah
+GET {{baseUrl}}/dashboard/stats?low_stock_threshold=100
+Authorization: Bearer {{ownerToken}}
+
+### Stats threshold bukan angka -> 400
+GET {{baseUrl}}/dashboard/stats?low_stock_threshold=abc
+Authorization: Bearer {{ownerToken}}
+
+### Stats threshold negatif -> 400
+GET {{baseUrl}}/dashboard/stats?low_stock_threshold=-1
+Authorization: Bearer {{ownerToken}}
+
+### Stats threshold desimal -> 400
+GET {{baseUrl}}/dashboard/stats?low_stock_threshold=5.5
+Authorization: Bearer {{ownerToken}}
+
+### Stats threshold lebih dari 1000 -> 400
+GET {{baseUrl}}/dashboard/stats?low_stock_threshold=1001
+Authorization: Bearer {{ownerToken}}
+
+### Hapus produk uji transaksi (owner) -> 200
+# Jalankan setelah screenshot. Riwayat transaksi tetap ada.
+DELETE {{baseUrl}}/products/{{txProductId}}
+Authorization: Bearer {{ownerToken}}
+
+### ==========================================
+### 7. SEARCH, FILTER & PAGINATION PRODUK (#48)
+### ==========================================
+
+### Cari produk berdasarkan nama
+GET {{baseUrl}}/products?search=kopi
+Authorization: Bearer {{ownerToken}}
+
+### Filter produk berdasarkan kategori
+GET {{baseUrl}}/products?category_id={{categoryId}}
+Authorization: Bearer {{ownerToken}}
+
+### Cari produk dalam kategori
+GET {{baseUrl}}/products?search=kopi&category_id={{categoryId}}
+Authorization: Bearer {{ownerToken}}
+
+### Pagination halaman 2 dengan 10 produk per halaman
+GET {{baseUrl}}/products?page=2&limit=10
+Authorization: Bearer {{ownerToken}}
+
+### Search, filter kategori, dan pagination sekaligus
+GET {{baseUrl}}/products?search=kopi&category_id={{categoryId}}&page=2&limit=10
+Authorization: Bearer {{ownerToken}}
+
+### Cari berdasarkan SKU
+GET {{baseUrl}}/products?search=HTTP-PRODUK-001
+Authorization: Bearer {{ownerToken}}
+
+### Filter produk aktif
+GET {{baseUrl}}/products?status=active
+Authorization: Bearer {{ownerToken}}
+
+### Filter produk tidak aktif
+GET {{baseUrl}}/products?status=inactive
+Authorization: Bearer {{ownerToken}}
+
+### Filter stok menipis menurut min_stock per produk
+GET {{baseUrl}}/products?low_stock=true
+Authorization: Bearer {{ownerToken}}
+
+### Gabungkan semua filter dan pagination
+GET {{baseUrl}}/products?search=kopi&category_id={{categoryId}}&status=active&low_stock=false&page=2&limit=10
+Authorization: Bearer {{ownerToken}}
+
+### Statistik semua produk (owner) -> 200
+GET {{baseUrl}}/products/stats
+Authorization: Bearer {{ownerToken}}
+
+### Statistik semua produk (cashier) -> 200
+GET {{baseUrl}}/products/stats
+Authorization: Bearer {{cashierToken}}
+
+### ==========================================
+### 8. SANITASI INPUT (Pertemuan 12)
+### ==========================================
+
+### category_id bukan UUID -> 400 (sebelumnya 500)
+GET {{baseUrl}}/products?category_id=abc
+Authorization: Bearer {{ownerToken}}
+
+### search lebih dari 100 karakter -> 400
+GET {{baseUrl}}/products?search=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+Authorization: Bearer {{ownerToken}}
+
+### search dikirim dua kali -> 400
+GET {{baseUrl}}/products?search=a&search=b
+Authorization: Bearer {{ownerToken}}
+
+### search "%" diperlakukan literal -> 200, bukan semua produk
+GET {{baseUrl}}/products?search=%25
+Authorization: Bearer {{ownerToken}}
+
+### search "_" diperlakukan literal -> 200, bukan semua produk
+GET {{baseUrl}}/products?search=_
+Authorization: Bearer {{ownerToken}}
+
+### limit lebih dari 100 -> 400
+GET {{baseUrl}}/products?limit=101
+Authorization: Bearer {{ownerToken}}
+
+### page nol -> 400
+GET {{baseUrl}}/products?page=0
+Authorization: Bearer {{ownerToken}}
+
+### page bukan angka -> 400
+GET {{baseUrl}}/products?page=abc
+Authorization: Bearer {{ownerToken}}
+
+### status tidak dikenal -> 400
+GET {{baseUrl}}/products?status=archived
+Authorization: Bearer {{ownerToken}}
+
+### low_stock bukan true/false -> 400
+GET {{baseUrl}}/products?low_stock=yes
+Authorization: Bearer {{ownerToken}}
+
+### Buat produk, unit hanya spasi -> 400
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Salah",
+  "selling_price": 1000,
+  "unit": "   "
+}
+
+### Buat produk, unit lebih dari 20 karakter -> 400
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Salah",
+  "selling_price": 1000,
+  "unit": "aaaaaaaaaaaaaaaaaaaaa"
+}
+
+### Buat produk, image_url bukan URL http(s) -> 400
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "Produk Salah",
+  "selling_price": 1000,
+  "image_url": "javascript:alert(1)"
+}
+
+### Buat produk, name hanya spasi -> 400
+POST {{baseUrl}}/products
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "     ",
+  "selling_price": 1000
+}
+
+### Login, format email salah -> 400
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "bukan-email",
+  "password": "apapun123"
+}
+
+### Login, email lebih dari 254 karakter -> 400
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+  "password": "apapun123"
+}
+
+### Kategori, nama hanya spasi -> 400
+POST {{baseUrl}}/categories
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "name": "     "
+}
+
+### ==========================================
+### 9. CORS (Pertemuan 12)
+### ==========================================
+# Origin yang diizinkan mengikuti CLIENT_URL di server/.env
+
+### Preflight dari origin yang diizinkan -> 204, ada Access-Control-Allow-Origin
+OPTIONS {{baseUrl}}/dashboard/stats
+Origin: http://localhost:5173
+Access-Control-Request-Method: GET
+Access-Control-Request-Headers: authorization
+
+### Preflight dari origin asing -> TIDAK ada header Access-Control-Allow-Origin
+OPTIONS {{baseUrl}}/dashboard/stats
+Origin: http://situs-asing.example.com
+Access-Control-Request-Method: GET
+Access-Control-Request-Headers: authorization
+
+### ==========================================
+### 9B. PROFIL WARUNG (#70)
+### ==========================================
+# Prasyarat: jalankan dulu `npm run db:add-store-profile` di DB lokal/dev.
+# PERINGATAN: PUT mengubah data profil owner. Request terakhir di bagian ini
+# mengembalikan data ke nilai awal. Jalankan sebelum bagian 10 (logout).
+# Format error 400 yang diharapkan: { "status": "error", "message": "..." }
+# dan pesan harus menyebut field yang salah.
+
+### --- GET ---
+
+### GET profil (owner) -> 200, ada id, owner_name, email, role, store_name, whatsapp_number
+# Awal: whatsapp_number null, store_name "Warung Maduraa" (jika belum pernah diubah)
+GET {{baseUrl}}/profile
+Authorization: Bearer {{ownerToken}}
+
+### GET profil (cashier) -> 200, role = cashier, store_name & whatsapp_number = milik owner
+GET {{baseUrl}}/profile
+Authorization: Bearer {{cashierToken}}
+
+### GET profil tanpa token -> 401
+GET {{baseUrl}}/profile
+
+### GET profil token invalid -> 401
+GET {{baseUrl}}/profile
+Authorization: Bearer token.ngawur.123
+
+### --- PUT sukses ---
+
+### PUT profil valid, format 08 (owner) -> 200, data = hasil database
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "081234567890"
+}
+
+### GET ulang (owner) -> 200, data sama dengan hasil PUT
+GET {{baseUrl}}/profile
+Authorization: Bearer {{ownerToken}}
+
+### GET ulang (cashier) -> 200, store_name & whatsapp_number ikut berubah
+GET {{baseUrl}}/profile
+Authorization: Bearer {{cashierToken}}
+
+### PUT format 628 -> 200
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "6281234567890"
+}
+
+### PUT spasi di awal/akhir di-trim -> 200, nilai tersimpan tanpa spasi
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "   Pak Budi   ",
+  "store_name": "   Warung Madura Budi   ",
+  "whatsapp_number": "081234567890"
+}
+
+### PUT whatsapp_number null -> 200, whatsapp_number null
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": null
+}
+
+### PUT whatsapp_number string kosong -> 200, dinormalisasi jadi null
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": ""
+}
+
+### PUT tanpa field whatsapp_number -> 200 (opsional)
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi"
+}
+
+### PUT owner_name tepat 100 karakter -> 200 (batas maksimal masih diterima)
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "081234567890"
+}
+
+### --- PUT validasi owner_name ---
+
+### owner_name kosong -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "081234567890"
+}
+
+### owner_name hanya spasi -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "     ",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "081234567890"
+}
+
+### owner_name tidak dikirim -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "081234567890"
+}
+
+### owner_name bukan string -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": 12345,
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "081234567890"
+}
+
+### owner_name lebih dari 100 karakter (101) -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "081234567890"
+}
+
+### --- PUT validasi store_name ---
+
+### store_name kosong -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "",
+  "whatsapp_number": "081234567890"
+}
+
+### store_name hanya spasi -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "     ",
+  "whatsapp_number": "081234567890"
+}
+
+### store_name tidak dikirim -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "whatsapp_number": "081234567890"
+}
+
+### store_name bukan string -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": 12345,
+  "whatsapp_number": "081234567890"
+}
+
+### store_name lebih dari 100 karakter (101) -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "whatsapp_number": "081234567890"
+}
+
+### --- PUT validasi whatsapp_number ---
+
+### Terlalu pendek (12345) -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "12345"
+}
+
+### Huruf -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "08abc4567890"
+}
+
+### Awalan salah (07...) -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "071234567890"
+}
+
+### Pakai tanda plus (+62...) -> 400 (aturan hanya 08 / 628)
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "+6281234567890"
+}
+
+### Mengandung spasi/strip -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "0812-3456-7890"
+}
+
+### Terlalu panjang (16 digit) -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": "0812345678901234"
+}
+
+### whatsapp_number berupa angka (bukan string) -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "Pak Budi",
+  "store_name": "Warung Madura Budi",
+  "whatsapp_number": 81234567890
+}
+
+### --- PUT akses & body ---
+
+### PUT body kosong -> 400
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{}
+
+### PUT (cashier) -> 403
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{cashierToken}}
+
+{
+  "owner_name": "Cashier Iseng",
+  "store_name": "Warung Diretas",
+  "whatsapp_number": "081234567890"
+}
+
+### PUT tanpa token -> 401
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+
+{
+  "owner_name": "Tanpa Token",
+  "store_name": "Warung Tanpa Token",
+  "whatsapp_number": "081234567890"
+}
+
+### Pastikan data tidak berubah setelah percobaan gagal -> 200
+# owner_name/store_name harus masih nilai valid terakhir, bukan "Cashier Iseng"
+GET {{baseUrl}}/profile
+Authorization: Bearer {{ownerToken}}
+
+### Cek /auth/me -> 200 (owner_name ikut mengubah kolom name)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{ownerToken}}
+
+### --- Kembalikan data awal (jalankan paling akhir di bagian ini) ---
+# Ganti NAMA_OWNER_ASLI dengan nama owner aslimu sebelum dijalankan.
+PUT {{baseUrl}}/profile
+Content-Type: application/json
+Authorization: Bearer {{ownerToken}}
+
+{
+  "owner_name": "NAMA_OWNER_ASLI",
+  "store_name": "Warung Maduraa",
+  "whatsapp_number": null
+}
+
+### ==========================================
+### 10. LOGOUT & TOKEN DIREVOKASI (jalankan setelah bagian lain)
+### ==========================================
+
+### Logout cashier -> 200
+# Sesuaikan path jika endpoint logout Anda berbeda
+POST {{baseUrl}}/auth/logout
+Authorization: Bearer {{cashierToken}}
+
+### Pakai token cashier yang sudah logout -> 401
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{cashierToken}}
+
+### ==========================================
+### 11. RATE LIMIT LOGIN (jalankan paling akhir)
+### ==========================================
+# Kirim request ini berkali-kali berturut-turut.
+# Setelah batas terlewati, harus muncul 429.
+# Setelah itu login bisa terblokir sementara; tunggu sebelum login lagi.
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{ownerEmail}}",
+  "password": "PasswordSalah123"
+}
+
+### Laporan penjualan (owner) -> 200
+GET {{baseUrl}}/reports/sales
+Authorization: Bearer {{ownerToken}}

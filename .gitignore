@@ -14,9 +14,11 @@ dist-ssr
 *.local
 
 # Environment / secrets
+# Never commit credential files. Keep real secrets in local/deployment environment variables.
 .env
 .env.*
 !.env.example
+.vercel
 
 # Editor directories and files
 .vscode/*
@@ -28,3 +30,5 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+server/certs/ 
+server/test-assets/

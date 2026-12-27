@@ -6,21 +6,30 @@ export const getSalesReport = async (req, res) => {
     const { type, start_date, end_date } = req.query;
     let dateFilter = '';
     const params = [];
+    const todayStart =
+      "(DATE_TRUNC('day', NOW() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta')";
+    const todayEnd =
+      "((DATE_TRUNC('day', NOW() AT TIME ZONE 'Asia/Jakarta') + INTERVAL '1 day') AT TIME ZONE 'Asia/Jakarta')";
+    const monthStart =
+      "(DATE_TRUNC('month', NOW() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta')";
+    const monthEnd =
+      "((DATE_TRUNC('month', NOW() AT TIME ZONE 'Asia/Jakarta') + INTERVAL '1 month') AT TIME ZONE 'Asia/Jakarta')";
 
     if (start_date && end_date) {
-      dateFilter = 't.created_at::date BETWEEN $1 AND $2';
+      dateFilter =
+        "t.created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Jakarta') AND t.created_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Jakarta')";
       params.push(start_date, end_date);
     } else {
       switch (type) {
         case 'daily':
-          dateFilter = 't.created_at::date = CURRENT_DATE';
+          dateFilter = `t.created_at >= ${todayStart} AND t.created_at < ${todayEnd}`;
           break;
         case 'weekly':
-          dateFilter = "t.created_at::date >= CURRENT_DATE - INTERVAL '7 days'";
+          dateFilter = `t.created_at >= ((DATE_TRUNC('day', NOW() AT TIME ZONE 'Asia/Jakarta') - INTERVAL '7 days') AT TIME ZONE 'Asia/Jakarta')`;
           break;
         case 'monthly':
         default:
-          dateFilter = "DATE_TRUNC('month', t.created_at) = DATE_TRUNC('month', CURRENT_DATE)";
+          dateFilter = `t.created_at >= ${monthStart} AND t.created_at < ${monthEnd}`;
           break;
       }
     }
@@ -43,12 +52,12 @@ export const getSalesReport = async (req, res) => {
     );
 
     const dailyBreakdown = await pool.query(
-      `SELECT t.created_at::date AS date,
+      `SELECT (t.created_at AT TIME ZONE 'Asia/Jakarta')::date AS date,
               COUNT(t.id) AS transactions,
               COALESCE(SUM(t.total_amount), 0) AS revenue
        FROM transactions t
        WHERE ${dateFilter}
-       GROUP BY t.created_at::date
+       GROUP BY (t.created_at AT TIME ZONE 'Asia/Jakarta')::date
        ORDER BY date DESC`,
       params,
     );

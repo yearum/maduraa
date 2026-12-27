@@ -1,15 +1,16 @@
-import { env } from '../config/env.js';
+/**
+ * Global error handler middleware
+ * Tangkap semua error yang tidak ter-handle di controller
+ */
+const errorHandler = (err, _req, res, _next) => {
+  console.error('❌ Unhandled Error:', err.stack || err.message);
 
-const errorHandler = (error, _req, res, _next) => {
-  console.error('❌ Unhandled Error:', error.stack || error.message);
+  const statusCode = err.statusCode || err.status || 500;
+  const message = statusCode >= 500 ? 'Terjadi kesalahan pada server' : err.message;
 
-  const statusCode = error.statusCode || 500;
-  const message = error.message || 'Terjadi kesalahan pada server';
-
-  return res.status(statusCode).json({
+  res.status(statusCode).json({
     status: 'error',
     message,
-    ...(env.nodeEnv === 'development' && { stack: error.stack }),
   });
 };
 

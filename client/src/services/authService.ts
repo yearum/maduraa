@@ -25,7 +25,6 @@ export function validateEmail(email: string): string | undefined {
   if (!normalizedEmail) {
     return 'Email wajib diisi.'
   }
-
   return emailPattern.test(normalizedEmail)
     ? undefined
     : 'Format email tidak valid.'

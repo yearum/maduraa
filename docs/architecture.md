@@ -18,6 +18,9 @@ Supabase
 Vercel
 ```
 
+`docs/database_schema.sql` merupakan baseline aman yang mengaktifkan Row Level Security
+pada keenam tabel. Policy, function, dan trigger produksi sengaja tidak disertakan.
+
 ## Repository workspaces
 
 - `client/` — React, TypeScript, dan Vite frontend (`src/`, `public/`, `index.html`)

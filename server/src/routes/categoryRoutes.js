@@ -1,18 +1,29 @@
-import express from 'express';
+﻿import express from 'express';
 import {
-  createCategory,
-  deleteCategory,
   getCategories,
+  createCategory,
   updateCategory,
+  deleteCategory,
 } from '../controllers/categoryController.js';
 import verifyToken from '../middlewares/verifyToken.js';
-import { validateIdParam, validateRequired } from '../middlewares/validateRequest.js';
+import {
+  authorizeRoles,
+  validateCategory,
+  validateIdParam,
+} from '../middlewares/validateRequest.js';
 
 const router = express.Router();
 
 router.get('/', verifyToken, getCategories);
-router.post('/', verifyToken, validateRequired(['name']), createCategory);
-router.put('/:id', verifyToken, validateIdParam, validateRequired(['name']), updateCategory);
-router.delete('/:id', verifyToken, validateIdParam, deleteCategory);
+router.post('/', verifyToken, authorizeRoles('owner'), validateCategory, createCategory);
+router.put(
+  '/:id',
+  verifyToken,
+  authorizeRoles('owner'),
+  validateIdParam,
+  validateCategory,
+  updateCategory,
+);
+router.delete('/:id', verifyToken, authorizeRoles('owner'), validateIdParam, deleteCategory);
 
 export default router;
