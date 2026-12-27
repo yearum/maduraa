@@ -8,17 +8,17 @@ import {
   CircleAlert,
 } from 'lucide-react'
 import { useAuth } from '../contexts/useAuth'
-import { getAuthErrorMessage, validateEmail } from '../services/authService'
+import { getAuthErrorMessage, validateUsername } from '../services/authService'
 import './LoginPage.css'
 
 function LoginPage() {
   const navigate = useNavigate()
   const { signIn, user, loading } = useAuth()
 
-  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [emailError, setEmailError] = useState('')
+  const [usernameError, setUsernameError] = useState('')
   const [passwordError, setPasswordError] = useState('')
   const [submitMessage, setSubmitMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -32,14 +32,14 @@ function LoginPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    setEmailError('')
+    setUsernameError('')
     setPasswordError('')
     setSubmitMessage('')
 
-    const validationMessage = validateEmail(email)
+    const validationMessage = validateUsername(username)
 
     if (validationMessage) {
-      setEmailError(validationMessage)
+      setUsernameError(validationMessage)
     }
 
     if (!password) {
@@ -51,7 +51,7 @@ function LoginPage() {
     setIsSubmitting(true)
 
     try {
-      await signIn(email.trim().toLowerCase(), password)
+      await signIn(username.trim(), password)
       navigate('/dashboard', { replace: true })
     } catch (error) {
       setSubmitMessage(getAuthErrorMessage(error))
@@ -77,32 +77,32 @@ function LoginPage() {
 
         <form className="login-form" onSubmit={handleSubmit} noValidate>
           <div className="login-field">
-            <label htmlFor="email">Email</label>
+            <label htmlFor="username">Username</label>
 
             <div className="login-input-wrap">
               <input
-                id="email"
-                name="email"
-                type="email"
-                placeholder="Masukkan email"
-                value={email}
+                id="username"
+                name="username"
+                type="text"
+                placeholder="Masukkan username"
+                value={username}
                 onChange={(event) => {
-                  setEmail(event.target.value)
-                  setEmailError('')
+                  setUsername(event.target.value)
+                  setUsernameError('')
                   setSubmitMessage('')
                 }}
                 autoComplete="username"
-                aria-invalid={Boolean(emailError)}
-                aria-describedby={emailError ? 'email-error' : undefined}
+                aria-invalid={Boolean(usernameError)}
+                aria-describedby={usernameError ? 'username-error' : undefined}
                 required
               />
               <Store size={16} aria-hidden="true" />
             </div>
 
-            {emailError && (
-              <p className="password-hint" id="email-error">
+            {usernameError && (
+              <p className="password-hint" id="username-error">
                 <CircleAlert size={12} aria-hidden="true" />
-                {emailError}
+                {usernameError}
               </p>
             )}
           </div>
@@ -152,14 +152,15 @@ function LoginPage() {
             className="login-submit"
             type="submit"
             disabled={isSubmitting || loading}
+            aria-busy={isSubmitting}
           >
-            <span>{isSubmitting ? 'Memproses...' : 'Masuk ke Warung'}</span>
+            <span>{isSubmitting ? 'Sedang masuk...' : 'Masuk ke Warung'}</span>
             <ArrowRightToLine size={17} />
           </button>
         </form>
 
         <aside className="login-help">
-          <p>Gunakan email dan kata sandi akun yang telah terdaftar.</p>
+          <p>Gunakan username dan kata sandi akun yang telah terdaftar.</p>
           <strong>Masuk menggunakan akun yang terdaftar pada sistem.</strong>
         </aside>
       </section>

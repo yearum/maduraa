@@ -4,6 +4,7 @@ import { getAuthMode, type AuthMode } from '../authMode'
 export type AuthIdentity = {
   id: string
   email: string
+  identifier?: string
   name: string
   role?: string
 }
@@ -285,10 +286,15 @@ export class PrototypeAuthAdapter implements AuthAdapter {
 }
 
 export class SupabaseAuthAdapter implements AuthAdapter {
-  async signIn(email: string, password: string): Promise<AuthIdentity> {
+  async signIn(identifier: string, password: string): Promise<AuthIdentity> {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier.trim())) {
+      throw new Error(
+        'Login username belum didukung. Backend autentikasi perlu menyediakan verifikasi username dan password.',
+      )
+    }
     const { getSupabaseClient } = await import('../lib/supabase')
     const { data, error } = await getSupabaseClient().auth.signInWithPassword({
-      email,
+      email: identifier,
       password,
     })
     if (error) throw error
