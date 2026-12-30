@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react'
+﻿import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PreviewProvider } from '../contexts/PreviewContext'
 import { useAuth } from '../contexts/useAuth'
 import type { AuthContextValue } from '../contexts/useAuth'
 import ProtectedRoute from './ProtectedRoute'
@@ -14,14 +15,16 @@ const mockedUseAuth = vi.mocked(useAuth)
 
 function renderProtectedRoute() {
   return render(
-    <MemoryRouter initialEntries={['/dashboard']}>
-      <Routes>
-        <Route element={<ProtectedRoute />}>
-          <Route path="/dashboard" element={<h1>Protected Dashboard</h1>} />
-        </Route>
-        <Route path="/login" element={<h1>Login screen</h1>} />
-      </Routes>
-    </MemoryRouter>,
+    <PreviewProvider>
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <Routes>
+          <Route element={<ProtectedRoute />}>
+            <Route path="/dashboard" element={<h1>Protected Dashboard</h1>} />
+          </Route>
+          <Route path="/login" element={<h1>Login screen</h1>} />
+        </Routes>
+      </MemoryRouter>
+    </PreviewProvider>,
   )
 }
 
@@ -68,6 +71,7 @@ describe('ProtectedRoute', () => {
           email: 'cashier@example.test',
           identifier: 'kasir',
           name: 'Cashier',
+          role: 'cashier',
         },
       }),
     )

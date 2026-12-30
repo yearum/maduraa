@@ -68,6 +68,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       let isMounted = true
 
       async function restoreBackendSession() {
+
         try {
           const storedSession = getBackendAuthSession()
 
@@ -97,7 +98,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
           const result: unknown = await response.json().catch(() => null)
 
           if (!response.ok) {
-            clearBackendAuthSession()
+            if (response.status === 401) {
+              clearBackendAuthSession()
+            }
+
             throw new Error(
               isRecord(result) && typeof result.message === 'string'
                 ? result.message
@@ -110,7 +114,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
             result.status !== 'success' ||
             !isRecord(result.user)
           ) {
-            clearBackendAuthSession()
             throw new Error('Data profil dari server tidak valid.')
           }
 
@@ -125,7 +128,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
             typeof role !== 'string' ||
             !['owner', 'cashier'].includes(role.toLowerCase())
           ) {
-            clearBackendAuthSession()
             throw new Error('Data pengguna dari server tidak lengkap.')
           }
 

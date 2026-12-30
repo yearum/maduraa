@@ -20,6 +20,7 @@ function renderLogin() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/dashboard" element={<h1>Dashboard test</h1>} />
+        <Route path="/dashboard/overview" element={<h1>Owner overview test</h1>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -32,6 +33,7 @@ describe('LoginPage', () => {
       email: 'cashier@example.test',
       identifier: 'kasir',
       name: 'Cashier',
+      role: 'cashier',
     })
     mockedUseAuth.mockReturnValue({
       mode: 'supabase',
@@ -46,10 +48,10 @@ describe('LoginPage', () => {
     })
   })
 
-  it('renders username and password fields without public registration or role selection', () => {
+  it('renders email and password fields without public registration or role selection', () => {
     renderLogin()
 
-    expect(screen.getByRole('textbox', { name: /username/i })).toBeVisible()
+    expect(screen.getByRole('textbox', { name: /email/i })).toBeVisible()
     expect(screen.getByLabelText('Kata Sandi', { exact: true })).toHaveAttribute(
       'type',
       'password',
@@ -58,25 +60,25 @@ describe('LoginPage', () => {
     expect(screen.queryByLabelText(/role|peran/i)).not.toBeInTheDocument()
   })
 
-  it('rejects a blank username before requesting authentication', async () => {
+  it('rejects a blank email before requesting authentication', async () => {
     const user = userEvent.setup()
     renderLogin()
 
     await user.click(screen.getByRole('button', { name: /masuk/i }))
 
-    expect(await screen.findByText('Username wajib diisi.')).toBeVisible()
+    expect(await screen.findByText('Email wajib diisi.')).toBeVisible()
     expect(signIn).not.toHaveBeenCalled()
   })
 
-  it('rejects usernames containing spaces', async () => {
+  it('rejects emails containing spaces', async () => {
     const user = userEvent.setup()
     renderLogin()
 
-    await user.type(screen.getByRole('textbox', { name: /username/i }), 'kasir satu')
+    await user.type(screen.getByRole('textbox', { name: /email/i }), 'kasir satu@example.test')
     await user.type(screen.getByLabelText('Kata Sandi', { exact: true }), 'secret')
     await user.click(screen.getByRole('button', { name: /masuk/i }))
 
-    expect(await screen.findByText('Username tidak boleh mengandung spasi.')).toBeVisible()
+    expect(await screen.findByText('Format email tidak valid.')).toBeVisible()
     expect(signIn).not.toHaveBeenCalled()
   })
 
@@ -84,7 +86,7 @@ describe('LoginPage', () => {
     const user = userEvent.setup()
     renderLogin()
 
-    await user.type(screen.getByRole('textbox', { name: /username/i }), 'kasir')
+    await user.type(screen.getByRole('textbox', { name: /email/i }), 'kasir@example.test')
     await user.click(screen.getByRole('button', { name: /masuk/i }))
 
     expect(await screen.findByText('Kata sandi wajib diisi.')).toBeVisible()
@@ -93,15 +95,15 @@ describe('LoginPage', () => {
 
   it('shows a clear authentication error', async () => {
     const user = userEvent.setup()
-    signIn.mockRejectedValue(new Error('Username atau kata sandi salah.'))
+    signIn.mockRejectedValue(new Error('Email atau kata sandi salah.'))
     renderLogin()
 
-    await user.type(screen.getByRole('textbox', { name: /username/i }), 'kasir')
+    await user.type(screen.getByRole('textbox', { name: /email/i }), 'kasir@example.test')
     await user.type(screen.getByLabelText('Kata Sandi', { exact: true }), 'wrong-password')
     await user.click(screen.getByRole('button', { name: /masuk/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Username atau kata sandi salah.',
+      'Email atau kata sandi salah.',
     )
   })
 
@@ -116,7 +118,7 @@ describe('LoginPage', () => {
     )
     renderLogin()
 
-    await user.type(screen.getByRole('textbox', { name: /username/i }), 'kasir')
+    await user.type(screen.getByRole('textbox', { name: /email/i }), 'kasir@example.test')
     await user.type(screen.getByLabelText('Kata Sandi', { exact: true }), 'secret')
     await user.click(screen.getByRole('button', { name: /masuk/i }))
 
@@ -129,28 +131,62 @@ describe('LoginPage', () => {
       email: 'cashier@example.test',
       identifier: 'kasir',
       name: 'Cashier',
+      role: 'cashier',
     })
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Dashboard test' })).toBeVisible())
   })
 
-  it('submits the username without allowing the user to choose a role', async () => {
+  it('submits the email without allowing the user to choose a role', async () => {
     const user = userEvent.setup()
     renderLogin()
 
-    await user.type(screen.getByRole('textbox', { name: /username/i }), '  kasir  ')
+    await user.type(screen.getByRole('textbox', { name: /email/i }), '  kasir@example.test  ')
     await user.type(screen.getByLabelText('Kata Sandi', { exact: true }), 'secret')
     await user.click(screen.getByRole('button', { name: /masuk/i }))
 
-    await waitFor(() => expect(signIn).toHaveBeenCalledWith('kasir', 'secret'))
+    await waitFor(() => expect(signIn).toHaveBeenCalledWith('kasir@example.test', 'secret'))
     expect(screen.getByRole('heading', { name: 'Dashboard test' })).toBeVisible()
   })
 
+  it('redirects an owner to dashboard overview after login', async () => {
+    const user = userEvent.setup()
+
+    signIn.mockResolvedValue({
+      id: 'owner-user',
+      email: 'owner@example.test',
+      identifier: 'owner',
+      name: 'Owner',
+      role: 'owner',
+    })
+
+    renderLogin()
+
+    await user.type(
+      screen.getByRole('textbox', { name: /email/i }),
+      'owner@example.test'
+    )
+
+    await user.type(
+      screen.getByLabelText('Kata Sandi', { exact: true }),
+      'secret'
+    )
+
+    await user.click(
+      screen.getByRole('button', { name: /masuk/i })
+    )
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Owner overview test',
+      })
+    ).toBeVisible()
+  })
   it('supports keyboard navigation through the login form', async () => {
     const user = userEvent.setup()
     renderLogin()
 
     await user.tab()
-    expect(screen.getByRole('textbox', { name: /username/i })).toHaveFocus()
+    expect(screen.getByRole('textbox', { name: /email/i })).toHaveFocus()
     await user.tab()
     expect(screen.getByLabelText('Kata Sandi', { exact: true })).toHaveFocus()
   })

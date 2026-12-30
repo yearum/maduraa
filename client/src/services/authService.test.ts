@@ -33,7 +33,7 @@ describe('username authentication service', () => {
 
   it('maps rejected credentials to a clear message', () => {
     expect(
-      getAuthErrorMessage(new Error('Username atau kata sandi salah')),
-    ).toBe('Username atau kata sandi salah. Periksa kembali data Anda.')
+      getAuthErrorMessage(new Error('Email atau kata sandi salah')),
+    ).toBe('Email atau kata sandi salah. Periksa kembali data Anda.')
   })
 })

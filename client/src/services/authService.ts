@@ -68,9 +68,10 @@ export function getAuthErrorMessage(error: unknown): string {
     code === 'invalid_credentials' ||
     status === 401 ||
     normalizedMessage.includes('username atau kata sandi salah') ||
+    normalizedMessage.includes('email atau kata sandi salah') ||
     normalizedMessage.includes('invalid login credentials')
   ) {
-    return 'Username atau kata sandi salah. Periksa kembali data Anda.'
+    return 'Email atau kata sandi salah. Periksa kembali data Anda.'
   }
 
   if (

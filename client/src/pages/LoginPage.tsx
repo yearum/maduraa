@@ -8,38 +8,38 @@ import {
   CircleAlert,
 } from 'lucide-react'
 import { useAuth } from '../contexts/useAuth'
-import { getAuthErrorMessage, validateUsername } from '../services/authService'
+import { getAuthErrorMessage, validateEmail } from '../services/authService'
 import './LoginPage.css'
 
 function LoginPage() {
   const navigate = useNavigate()
   const { signIn, user, loading } = useAuth()
 
-  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [usernameError, setUsernameError] = useState('')
+  const [emailError, setEmailError] = useState('')
   const [passwordError, setPasswordError] = useState('')
   const [submitMessage, setSubmitMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   useEffect(() => {
     if (!loading && user) {
-      navigate('/dashboard', { replace: true })
+      navigate(user.role === 'owner' ? '/dashboard/overview' : '/dashboard', { replace: true })
     }
   }, [loading, navigate, user])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    setUsernameError('')
+    setEmailError('')
     setPasswordError('')
     setSubmitMessage('')
 
-    const validationMessage = validateUsername(username)
+    const validationMessage = validateEmail(email)
 
     if (validationMessage) {
-      setUsernameError(validationMessage)
+      setEmailError(validationMessage)
     }
 
     if (!password) {
@@ -51,8 +51,8 @@ function LoginPage() {
     setIsSubmitting(true)
 
     try {
-      await signIn(username.trim(), password)
-      navigate('/dashboard', { replace: true })
+      const identity = await signIn(email.trim(), password)
+      navigate(identity.role === 'owner' ? '/dashboard/overview' : '/dashboard', { replace: true })
     } catch (error) {
       setSubmitMessage(getAuthErrorMessage(error))
     } finally {
@@ -77,32 +77,32 @@ function LoginPage() {
 
         <form className="login-form" onSubmit={handleSubmit} noValidate>
           <div className="login-field">
-            <label htmlFor="username">Username</label>
+            <label htmlFor="email">Email</label>
 
             <div className="login-input-wrap">
               <input
-                id="username"
-                name="username"
-                type="text"
-                placeholder="Masukkan username"
-                value={username}
+                id="email"
+                name="email"
+                type="email"
+                placeholder="Masukkan email"
+                value={email}
                 onChange={(event) => {
-                  setUsername(event.target.value)
-                  setUsernameError('')
+                  setEmail(event.target.value)
+                  setEmailError('')
                   setSubmitMessage('')
                 }}
-                autoComplete="username"
-                aria-invalid={Boolean(usernameError)}
-                aria-describedby={usernameError ? 'username-error' : undefined}
+                autoComplete="email"
+                aria-invalid={Boolean(emailError)}
+                aria-describedby={emailError ? 'email-error' : undefined}
                 required
               />
               <Store size={16} aria-hidden="true" />
             </div>
 
-            {usernameError && (
-              <p className="password-hint" id="username-error">
+            {emailError && (
+              <p className="password-hint" id="email-error">
                 <CircleAlert size={12} aria-hidden="true" />
-                {usernameError}
+                {emailError}
               </p>
             )}
           </div>
@@ -160,7 +160,7 @@ function LoginPage() {
         </form>
 
         <aside className="login-help">
-          <p>Gunakan username dan kata sandi akun yang telah terdaftar.</p>
+          <p>Gunakan email dan kata sandi akun yang telah terdaftar.</p>
           <strong>Masuk menggunakan akun yang terdaftar pada sistem.</strong>
         </aside>
       </section>
