@@ -1,7 +1,7 @@
 # Hasil Health Check API Production
 
 - Target: https://maduraa-server.vercel.app
-- Tanggal uji: 23 Desember 2026 pukul 19.42.33 WIB
+- Tanggal uji: 27 Desember 2026 pukul 18.03.21 WIB
 - Batas waktu per request: kurang dari 5 detik
 - Hasil keseluruhan: Lulus
 
@@ -15,31 +15,30 @@ Route hapus produk dan kategori menjalankan SQL `DELETE ... RETURNING`; operasi 
 
 | Endpoint | Status | Waktu respons | JSON sesuai format | Lulus/Gagal |
 |---|---:|---:|---|---|
-| `GET /api/v1/health` | HTTP 200 | 2562 ms | Sesuai | Lulus |
-| `GET /api/v1/products` | HTTP 401 | 403 ms | Sesuai | Lulus |
-| `POST /api/v1/auth/login` | HTTP 401 | 621 ms | Sesuai | Lulus |
-| `POST /api/v1/auth/login` | HTTP 200 | 632 ms | Sesuai | Lulus |
-| `GET /api/v1/dashboard/summary` | HTTP 200 | 1853 ms | Sesuai | Lulus |
-| `GET /api/v1/dashboard/stats` | HTTP 200 | 781 ms | Sesuai | Lulus |
-| `POST /api/v1/products` | HTTP 400 | 518 ms | Sesuai | Lulus |
-| `GET /api/v1/products/not-a-uuid` | HTTP 400 | 1000 ms | Sesuai | Lulus |
-| `GET /api/v1/products/e0d7a97d-a730-4636-b6ff-a1b07d95f30e` | HTTP 404 | 734 ms | Sesuai | Lulus |
-| `POST /api/v1/categories` | HTTP 201 | 921 ms | Sesuai | Lulus |
-| `GET /api/v1/categories` | HTTP 200 | 1607 ms | Sesuai | Lulus |
-| `PUT /api/v1/categories/bc3c6c06-7000-48d3-8149-9ad8d73b1270` | HTTP 200 | 1115 ms | Sesuai | Lulus |
-| `POST /api/v1/products` | HTTP 201 | 758 ms | Sesuai | Lulus |
-| `GET /api/v1/products?search=TEST-HC-1798029753704-e7fa678c-PRODUCT&limit=100` | HTTP 200 | 922 ms | Sesuai | Lulus |
-| `GET /api/v1/products/364923c8-a271-424b-80a3-11672d0d196f` | HTTP 200 | 693 ms | Sesuai | Lulus |
-| `PUT /api/v1/products/364923c8-a271-424b-80a3-11672d0d196f` | HTTP 200 | 725 ms | Sesuai | Lulus |
-| `DELETE /api/v1/products/364923c8-a271-424b-80a3-11672d0d196f` | HTTP 200 | 691 ms | Sesuai | Lulus |
-| `GET /api/v1/products/364923c8-a271-424b-80a3-11672d0d196f` | HTTP 404 | 753 ms | Sesuai | Lulus |
-| `DELETE /api/v1/categories/bc3c6c06-7000-48d3-8149-9ad8d73b1270` | HTTP 200 | 687 ms | Sesuai | Lulus |
-| `GET /api/v1/categories` | HTTP 200 | 850 ms | Sesuai | Lulus |
+| `GET /api/v1/health` | HTTP 200 | 1856 ms | Sesuai | Lulus |
+| `GET /api/v1/products` | HTTP 401 | 608 ms | Sesuai | Lulus |
+| `POST /api/v1/auth/login` | HTTP 401 | 611 ms | Sesuai | Lulus |
+| `POST /api/v1/auth/login` | HTTP 200 | 851 ms | Sesuai | Lulus |
+| `GET /api/v1/dashboard/summary` | HTTP 200 | 1812 ms | Sesuai | Lulus |
+| `GET /api/v1/dashboard/stats` | HTTP 200 | 922 ms | Sesuai | Lulus |
+| `POST /api/v1/products` | HTTP 400 | 607 ms | Sesuai | Lulus |
+| `GET /api/v1/products/not-a-uuid` | HTTP 400 | 513 ms | Sesuai | Lulus |
+| `GET /api/v1/products/c3f81b59-a452-4af1-8181-84ad256a96fc` | HTTP 404 | 714 ms | Sesuai | Lulus |
+| `POST /api/v1/categories` | HTTP 201 | 920 ms | Sesuai | Lulus |
+| `GET /api/v1/categories` | HTTP 200 | 717 ms | Sesuai | Lulus |
+| `PUT /api/v1/categories/1ee99c44-f681-405a-805b-24af2d465aa7` | HTTP 200 | 1036 ms | Sesuai | Lulus |
+| `POST /api/v1/products` | HTTP 201 | 702 ms | Sesuai | Lulus |
+| `GET /api/v1/products?search=TEST-HC-1798369401761-e06253e6-PRODUCT&limit=100` | HTTP 200 | 847 ms | Sesuai | Lulus |
+| `GET /api/v1/products/b2c05a39-d0ae-4faa-a0b4-e45091a0fb1b` | HTTP 200 | 666 ms | Sesuai | Lulus |
+| `PUT /api/v1/products/b2c05a39-d0ae-4faa-a0b4-e45091a0fb1b` | HTTP 200 | 739 ms | Sesuai | Lulus |
+| `DELETE /api/v1/products/b2c05a39-d0ae-4faa-a0b4-e45091a0fb1b` | HTTP 200 | 718 ms | Sesuai | Lulus |
+| `GET /api/v1/products/b2c05a39-d0ae-4faa-a0b4-e45091a0fb1b` | HTTP 404 | 816 ms | Sesuai | Lulus |
+| `DELETE /api/v1/categories/1ee99c44-f681-405a-805b-24af2d465aa7` | HTTP 200 | 716 ms | Sesuai | Lulus |
+| `GET /api/v1/categories` | HTTP 200 | 770 ms | Sesuai | Lulus |
 
 ## Catatan
-
-Pengujian dilakukan pada deployment sebelum CD dari branch main dijalankan, dan perlu diulang setelah CD berhasil.
 
 Request gagal: 0 dari 20.
 
 Skrip tidak menulis email, password, token, maupun isi kredensial ke laporan atau output terminal.
+Pengujian ini dilakukan setelah deployment CD dari branch main (CD #1) berhasil.
