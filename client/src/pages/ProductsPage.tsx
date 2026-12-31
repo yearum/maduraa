@@ -24,6 +24,7 @@ import {
   fetchCategories,
   fetchProducts,
   fetchProductStats,
+  updateProduct,
   ProductApiError,
 
   type ApiCategory,
@@ -110,6 +111,7 @@ function ProductsPage({
   const [stockFilter, setStockFilter] = useState('all')
   const [page, setPage] = useState(1)
   const [products, setProducts] = useState<ApiProduct[]>([])
+  const [editingProduct, setEditingProduct] = useState<ApiProduct | null>(null)
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null)
   const [updatingStatusProductId, setUpdatingStatusProductId] =
     useState<string | null>(null)
@@ -354,19 +356,31 @@ function ProductsPage({
   const pageCount = Math.max(1, displayedPagination.totalPages)
   const currentPage = Math.min(page, pageCount)
 
-  async function saveProduct(payload: CreateProductPayload) {
+  async function saveProduct(
+    payload: CreateProductPayload,
+    productToEdit: ApiProduct | null = null,
+  ) {
     if (!isOwner) {
-      throw new Error('Hanya owner yang dapat menambahkan produk.')
+      throw new Error('Hanya owner yang dapat mengelola produk.')
     }
+
+    const successMessage = productToEdit
+      ? 'Produk berhasil diperbarui.'
+      : 'Produk berhasil ditambahkan.'
 
     if (!backendMode) {
       if (!onLocalProductsChange) {
         throw new Error('Penyimpanan produk lokal tidak tersedia.')
       }
 
-      const successMessage = 'Produk berhasil ditambahkan pada mode prototype.'
+      const editedLocalId = productToEdit ? Number(productToEdit.id) : null
       const nextProduct: Product = {
-        id: Math.max(0, ...localProducts.map((product) => product.id)) + 1,
+        ...(productToEdit
+          ? localProducts.find((product) => product.id === editedLocalId)
+          : undefined),
+        id:
+          editedLocalId ??
+          Math.max(0, ...localProducts.map((product) => product.id)) + 1,
         name: payload.name,
         category:
           localCategories.find((category) => category === payload.category_id) ??
@@ -381,8 +395,14 @@ function ProductsPage({
         posEnabled: payload.is_active,
         isActive: payload.is_active,
       }
+      const nextProducts = productToEdit
+        ? localProducts.map((product) =>
+            product.id === editedLocalId ? nextProduct : product,
+          )
+        : [...localProducts, nextProduct]
 
-      onLocalProductsChange([...localProducts, nextProduct])
+      onLocalProductsChange(nextProducts)
+      setEditingProduct(null)
       setSaveNotice(successMessage)
       setActionError('')
       navigate('/dashboard/products', {
@@ -393,7 +413,11 @@ function ProductsPage({
     }
 
     try {
-      await createProduct(payload)
+      if (productToEdit) {
+        await updateProduct(productToEdit.id, payload)
+      } else {
+        await createProduct(payload)
+      }
     } catch (requestError) {
       if (requestError instanceof ProductApiError && requestError.status === 401) {
         await signOut()
@@ -403,7 +427,7 @@ function ProductsPage({
       throw requestError
     }
 
-    const successMessage = 'Produk berhasil ditambahkan.'
+    setEditingProduct(null)
     onBackendDataChanged?.()
     setSaveNotice(successMessage)
     setActionError('')
@@ -504,13 +528,18 @@ function ProductsPage({
     }
   }
 
-  if (initialProductFormOpen && isOwner) {
+  if ((initialProductFormOpen || editingProduct) && isOwner) {
     return (
       <ProductFormPage
+        key={editingProduct?.id ?? 'new'}
+        product={editingProduct ?? undefined}
         categories={displayedCategories}
         categoriesError={displayedCategoriesError}
-        onSave={saveProduct}
-        onCancel={() => navigate('/dashboard/products')}
+        onSave={(payload) => saveProduct(payload, editingProduct)}
+        onCancel={() => {
+          setEditingProduct(null)
+          navigate('/dashboard/products')
+        }}
       />
     )
   }
@@ -727,9 +756,17 @@ function ProductsPage({
                       <>
                         <button
                           aria-label={`Edit ${product.name}`}
-                          title="Pengubahan produk belum tersedia."
+                          title={`Edit ${product.name}`}
                           type="button"
-                          disabled
+                          disabled={
+                            deletingProductId !== null ||
+                            updatingStatusProductId !== null
+                          }
+                          onClick={() => {
+                            setActionError('')
+                            setSaveNotice('')
+                            setEditingProduct(product)
+                          }}
                         ><Pencil size={13} /></button>
                         <button
                           className={`inventory-status-toggle ${product.is_active ? 'deactivate' : 'activate'}`}

@@ -476,6 +476,36 @@ export async function createProduct(
   return result.data
 }
 
+export async function updateProduct(
+  id: string,
+  payload: CreateProductPayload,
+): Promise<void> {
+  const token = await getWriteToken()
+  const url = getBackendApiUrl(`/products/${encodeURIComponent(id)}`)
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    throw new ProductApiError(
+      'Tidak dapat terhubung ke server produk. Periksa koneksi internet lalu coba lagi.',
+    )
+  }
+
+  const result: unknown = await response.json().catch(() => null)
+  if (!response.ok) throw getWriteError(response.status, result)
+  if (response.status !== 200 || !isRecord(result) || result.status !== 'success') {
+    throw new ProductApiError('Format respons perubahan produk dari server tidak valid.')
+  }
+}
+
 export async function deleteProduct(id: string): Promise<void> {
   const token = await getWriteToken()
   const url = getBackendApiUrl(`/products/${encodeURIComponent(id)}`)

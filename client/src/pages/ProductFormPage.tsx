@@ -16,11 +16,13 @@ import {
 import { formatRupiah } from '../data/products'
 import type {
   ApiCategory,
+  ApiProduct,
   CreateProductPayload,
 } from '../services/productService'
 import './ProductFormPage.css'
 
 type ProductFormPageProps = {
+  product?: ApiProduct
   categories: ApiCategory[]
   categoriesError: string
   onSave: (product: CreateProductPayload) => Promise<void>
@@ -41,20 +43,25 @@ const units = [
 ]
 
 function ProductFormPage({
+  product,
   categories,
   categoriesError,
   onSave,
   onCancel,
 }: ProductFormPageProps) {
-  const [name, setName] = useState('')
-  const [categoryId, setCategoryId] = useState('')
-  const [sku, setSku] = useState('')
-  const [unit, setUnit] = useState('pcs')
-  const [cost, setCost] = useState('')
-  const [price, setPrice] = useState('')
-  const [stock, setStock] = useState('0')
-  const [minStock, setMinStock] = useState('5')
-  const [posEnabled, setPosEnabled] = useState(true)
+  const [name, setName] = useState(product?.name ?? '')
+  const [categoryId, setCategoryId] = useState(product?.category_id ?? '')
+  const [sku, setSku] = useState(product?.sku ?? '')
+  const [unit, setUnit] = useState(product?.unit ?? 'pcs')
+  const [cost, setCost] = useState(
+    product ? String(product.purchase_price) : '',
+  )
+  const [price, setPrice] = useState(
+    product ? String(product.selling_price) : '',
+  )
+  const [stock, setStock] = useState(String(product?.stock ?? 0))
+  const [minStock, setMinStock] = useState(String(product?.min_stock ?? 5))
+  const [posEnabled, setPosEnabled] = useState(product?.is_active ?? true)
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -107,7 +114,11 @@ function ProductFormPage({
       setFormError('SKU maksimal 100 karakter.')
       return
     }
-    if (categoryId && !categories.some((category) => category.id === categoryId)) {
+    if (
+      categoryId &&
+      categoryId !== product?.category_id &&
+      !categories.some((category) => category.id === categoryId)
+    ) {
       setFormError('Pilih kategori yang tersedia dari daftar.')
       return
     }
@@ -146,7 +157,7 @@ function ProductFormPage({
       <nav className="product-form-breadcrumb" aria-label="Breadcrumb">
         <button type="button" onClick={onCancel}>Manajemen Produk</button>
         <span>›</span>
-        <strong>Tambah Produk Baru</strong>
+        <strong>{product ? 'Edit Produk' : 'Tambah Produk Baru'}</strong>
       </nav>
 
       <form
@@ -172,7 +183,7 @@ function ProductFormPage({
               <ArrowLeft size={17} />
             </button>
             <div>
-            <h2>Tambah Produk Baru</h2>
+            <h2>{product ? 'Edit Produk' : 'Tambah Produk Baru'}</h2>
               <p>
                 Masukkan rincian informasi barang dagangan baru untuk etalase dan kasir toko.
               </p>
@@ -180,7 +191,7 @@ function ProductFormPage({
           </div>
           <div className="product-form-top-actions">
             <button className="product-form-cancel" type="button" onClick={onCancel} disabled={submitting}><X size={13} /> Batal</button>
-            <button className="product-form-save" type="submit" disabled={submitting}><CheckCircle2 size={14} /> {submitting ? 'Menyimpan...' : 'Simpan Produk'}</button>
+            <button className="product-form-save" type="submit" disabled={submitting}><CheckCircle2 size={14} /> {submitting ? 'Menyimpan...' : product ? 'Simpan Perubahan' : 'Simpan Produk'}</button>
           </div>
         </header>
 
@@ -337,7 +348,7 @@ function ProductFormPage({
           <span><i /> Data belum tersimpan. Pastikan harga modal &amp; harga kasir telah diverifikasi.</span>
           <div>
             <button type="button" onClick={onCancel} disabled={submitting}>Batal</button>
-            <button type="submit" disabled={submitting}><Save size={13} /> {submitting ? 'Menyimpan...' : 'Simpan Produk Baru'}</button>
+            <button type="submit" disabled={submitting}><Save size={13} /> {submitting ? 'Menyimpan...' : product ? 'Simpan Perubahan' : 'Simpan Produk Baru'}</button>
           </div>
         </footer>
       </form>
