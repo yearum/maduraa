@@ -6,7 +6,7 @@ export const getCategories = async (_req, res) => {
     const result = await pool.query('SELECT * FROM categories ORDER BY name ASC');
     return successResponse(res, 'Daftar kategori berhasil diambil', result.rows);
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -25,7 +25,7 @@ export const createCategory = async (req, res) => {
     ]);
     return successResponse(res, 'Kategori berhasil ditambahkan', result.rows[0], 201);
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -53,7 +53,7 @@ export const updateCategory = async (req, res) => {
     ]);
     return successResponse(res, 'Kategori berhasil diupdate', result.rows[0]);
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -68,6 +68,6 @@ export const deleteCategory = async (req, res) => {
 
     return successResponse(res, 'Kategori berhasil dihapus');
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };

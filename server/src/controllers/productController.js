@@ -28,7 +28,7 @@ export const getProductStats = async (_req, res) => {
 
     return successResponse(res, 'Statistik produk berhasil diambil', result.rows[0]);
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -96,7 +96,7 @@ export const getProducts = async (req, res) => {
       total,
     );
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -119,7 +119,7 @@ export const getProductById = async (req, res) => {
 
     return successResponse(res, 'Detail produk berhasil diambil', result.rows[0]);
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -160,7 +160,7 @@ export const createProduct = async (req, res) => {
   } catch (error) {
     if (error.code === '23505') return errorResponse(res, 'SKU sudah digunakan', 409);
     if (error.code === '23503') return errorResponse(res, 'Kategori tidak ditemukan', 400);
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -203,7 +203,7 @@ export const updateProduct = async (req, res) => {
   } catch (error) {
     if (error.code === '23505') return errorResponse(res, 'SKU sudah digunakan', 409);
     if (error.code === '23503') return errorResponse(res, 'Kategori tidak ditemukan', 400);
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -219,7 +219,7 @@ export const deleteProduct = async (req, res) => {
 
     return successResponse(res, 'Produk berhasil dihapus');
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 

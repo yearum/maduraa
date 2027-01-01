@@ -98,7 +98,7 @@ export const createTransaction = async (req, res) => {
       201,
     );
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   } finally {
     if (client && transactionStarted) {
       try {
@@ -160,7 +160,7 @@ export const getTransactions = async (req, res) => {
       },
     });
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -190,6 +190,6 @@ export const getTransactionById = async (req, res) => {
       items: items.rows,
     });
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };

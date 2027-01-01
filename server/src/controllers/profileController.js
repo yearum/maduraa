@@ -30,7 +30,7 @@ export const getStoreProfile = async (req, res) => {
 
     return successResponse(res, 'Profil warung berhasil diambil', profile);
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -50,6 +50,6 @@ export const updateStoreProfile = async (req, res) => {
     }
     return successResponse(res, 'Profil warung berhasil diperbarui', result.rows[0]);
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };

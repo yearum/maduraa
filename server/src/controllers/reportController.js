@@ -85,6 +85,6 @@ export const getSalesReport = async (req, res) => {
       top_products: topProducts.rows,
     });
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };

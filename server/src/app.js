@@ -1,4 +1,5 @@
-﻿import express from 'express';
+﻿import './instrument.js';
+import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env.js';
@@ -12,6 +13,7 @@ import dashboardRoutes from './routes/dashboardRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import profileRoutes from './routes/profileRoutes.js';
 import errorHandler from './middlewares/errorHandler.js';
+import { reportError } from './utils/reportError.js';
 
 const PROFILE_ROUTE_PREFIX = '/api/v1/profile';
 
@@ -49,6 +51,7 @@ app.get('/api/v1/health', async (_req, res) => {
     return res.json({ status: 'ok', db: 'up', timestamp: new Date().toISOString() });
   } catch (error) {
     console.error('Health check database query failed:', error);
+    await reportError(error, _req);
     return res
       .status(503)
       .json({ status: 'error', db: 'down', timestamp: new Date().toISOString() });

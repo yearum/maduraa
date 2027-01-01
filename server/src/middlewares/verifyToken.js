@@ -1,4 +1,5 @@
-﻿import jwt from 'jsonwebtoken';
+import { reportError } from '../utils/reportError.js';
+import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import pool from '../config/db.js';
 
@@ -45,6 +46,7 @@ const verifyToken = async (req, res, next) => {
         .status(401)
         .json({ status: 'error', message: 'Token tidak valid atau kedaluwarsa!' });
     }
+    await reportError(error, req);
     return res.status(500).json({ status: 'error', message: 'Verifikasi token gagal.' });
   }
 };

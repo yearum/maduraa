@@ -90,7 +90,7 @@ export const getDashboardSummary = async (_req, res) => {
       low_stock_products: lowStockProducts.rows,
     });
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
 
@@ -121,6 +121,6 @@ export const getDashboardStats = async (req, res) => {
 
     return successResponse(res, 'Statistik dashboard berhasil diambil', result.rows[0]);
   } catch (error) {
-    return errorResponse(res, error.message);
+    return errorResponse(res, error.message, 500, error);
   }
 };
